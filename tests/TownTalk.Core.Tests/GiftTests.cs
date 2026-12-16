@@ -344,3 +344,67 @@ public sealed class GiftReactionMemoryTests : IDisposable
         Assert.Single(loaded.Get("Abigail").RecentLines);
     }
 }
+
+public class GiftKeyTests
+{
+    private static readonly string[] BookTags = { "book_item", "category_books" };
+
+    [Fact]
+    public void The_item_itself_comes_first_then_taste_and_kind_then_kind_alone()
+    {
+        List<string> keys = GiftKeys.ForItem(GiftKeys.Accept, "(O)Book_Void", BookTags, GiftTaste.Hate).ToList();
+
+        Assert.Equal(new[]
+        {
+            "AcceptGift_(O)Book_Void",
+            "AcceptGift_Hated_book_item",
+            "AcceptGift_Negative_book_item",
+            "AcceptGift_Hated_category_books",
+            "AcceptGift_Negative_category_books",
+            "AcceptGift_book_item",
+            "AcceptGift_category_books"
+        }, keys);
+    }
+
+    [Theory]
+    [InlineData(GiftTaste.Love, "Loved", "Positive")]
+    [InlineData(GiftTaste.Like, "Liked", "Positive")]
+    [InlineData(GiftTaste.Neutral, "Neutral", "Positive")]
+    [InlineData(GiftTaste.Dislike, "Disliked", "Negative")]
+    [InlineData(GiftTaste.Hate, "Hated", "Negative")]
+    public void Each_taste_has_its_own_word_and_a_broad_one_to_fall_back_on(string taste, string exact, string broad)
+    {
+        Assert.Equal(new[] { exact, broad }, GiftKeys.TasteWords(taste));
+    }
+
+    [Fact]
+    public void A_line_written_for_a_taste_and_a_kind_of_item_is_found_only_for_that_taste()
+    {
+        // Alex has a line of his own for being handed a book he doesn't care for
+        var sheet = new Dictionary<string, string> { ["AcceptGift_Negative_book_item"] = "A book? Uh... thanks, I guess." };
+
+        Assert.Contains(GiftKeys.ForItem(GiftKeys.Accept, "(O)Book_Void", BookTags, GiftTaste.Dislike), sheet.ContainsKey);
+        Assert.Contains(GiftKeys.ForItem(GiftKeys.Accept, "(O)Book_Void", BookTags, GiftTaste.Hate), sheet.ContainsKey);
+        Assert.DoesNotContain(GiftKeys.ForItem(GiftKeys.Accept, "(O)Book_Void", BookTags, GiftTaste.Love), sheet.ContainsKey);
+        Assert.DoesNotContain(GiftKeys.ForItem(GiftKeys.AcceptBirthday, "(O)Book_Void", BookTags, GiftTaste.Dislike), sheet.ContainsKey);
+    }
+
+    [Fact]
+    public void Keys_that_are_not_split_by_taste_leave_the_taste_out()
+    {
+        List<string> keys = GiftKeys.ForItem("RejectItem_", "(O)74", new[] { "item_prismatic_shard" }).ToList();
+
+        Assert.Equal(new[] { "RejectItem_(O)74", "RejectItem_item_prismatic_shard" }, keys);
+    }
+
+    [Fact]
+    public void The_general_line_for_a_taste_is_looked_for_before_the_one_for_any_gift()
+    {
+        Assert.Equal(
+            new[] { "AcceptBirthdayGift_Loved", "AcceptBirthdayGift_Positive", "AcceptBirthdayGift" },
+            GiftKeys.ForTaste(GiftKeys.Prefix(birthday: true), GiftTaste.Love).ToList());
+        Assert.Equal(
+            new[] { "AcceptGift_Disliked", "AcceptGift_Negative", "AcceptGift" },
+            GiftKeys.ForTaste(GiftKeys.Prefix(birthday: false), GiftTaste.Dislike).ToList());
+    }
+}

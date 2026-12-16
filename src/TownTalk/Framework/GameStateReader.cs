@@ -235,6 +235,8 @@ internal sealed class GameStateReader
             return null;
         if (!player.canUnderstandDwarves && npc.SpeaksDwarvish())
             return null;
+        if (npc.Name == "Krobus" && Game1.shortDayNameFromDayOfSeason(Game1.dayOfMonth) == "Fri")
+            return null;
 
         Dictionary<string, string>? sheet = npc.Dialogue;
         if (sheet != null)
@@ -282,7 +284,7 @@ internal sealed class GameStateReader
             Description = string.Join(" ", description.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries)),
             Category = category.Trim(),
             Taste = taste,
-            StockLine = ReadStockGiftLine(npc.Name, taste)
+            StockLine = ReadStockGiftLine(npc, taste)
         };
     }
 
@@ -295,32 +297,55 @@ internal sealed class GameStateReader
     /// <summary>The start of the dialogue keys the game looks up for a reaction to a gift.</summary>
     public static string GiftKeyPrefix(bool birthday)
     {
-        return birthday ? "AcceptBirthdayGift_" : "AcceptGift_";
+        return GiftKeys.Prefix(birthday);
     }
 
     /// <summary>
     /// Whether a villager's dialogue has a line written for this item in particular, or for one
     /// of the kinds of thing it is, under keys that start with the prefix.
     /// </summary>
-    public static bool HasLineFor(Dictionary<string, string> sheet, string prefix, SObject item)
+    /// <param name="sheet">The villager's dialogue.</param>
+    /// <param name="prefix">The start of the keys, such as "AcceptGift_".</param>
+    /// <param name="item">The item in question.</param>
+    /// <param name="taste">
+    /// How the villager feels about the item, for keys that are also split by taste (gift
+    /// reactions since Stardew Valley 1.6.9, such as "AcceptGift_Positive_book_item"). Leave it
+    /// out for keys that are not.
+    /// </param>
+    public static bool HasLineFor(Dictionary<string, string> sheet, string prefix, SObject item, string? taste = null)
     {
-        if (sheet.ContainsKey(prefix + item.QualifiedItemId))
-            return true;
-
-        foreach (string tag in item.GetContextTags())
+        foreach (string key in GiftKeys.ForItem(prefix, item.QualifiedItemId, item.GetContextTags(), taste))
         {
-            if (sheet.ContainsKey(prefix + tag))
+            if (sheet.ContainsKey(key))
                 return true;
         }
         return false;
     }
 
-    /// <summary>What the game itself has a villager say for a gift they feel this way about.</summary>
-    private static string ReadStockGiftLine(string npcName, string taste)
+    /// <summary>
+    /// What the game itself has a villager say for a gift they feel this way about: their own
+    /// line for the taste where the game has one (as most villagers do for birthday presents
+    /// since Stardew Valley 1.6.9), and otherwise the reaction kept with their gift tastes.
+    /// </summary>
+    private static string ReadStockGiftLine(NPC npc, string taste)
     {
         try
         {
-            if (!Game1.NPCGiftTastes.TryGetValue(npcName, out string? raw) || string.IsNullOrWhiteSpace(raw))
+            Dictionary<string, string>? sheet = npc.Dialogue;
+            if (sheet != null)
+            {
+                foreach (string key in GiftKeys.ForTaste(GiftKeys.Prefix(npc.isBirthday()), taste))
+                {
+                    if (!sheet.TryGetValue(key, out string? own) || string.IsNullOrWhiteSpace(own))
+                        continue;
+                    string? cleaned = CanonLines.Clean(own, Game1.player.IsMale);
+                    if (!string.IsNullOrWhiteSpace(cleaned))
+                        return cleaned;
+                    break; // the game would say this one, and it can't be shown as plain words
+                }
+            }
+
+            if (!Game1.NPCGiftTastes.TryGetValue(npc.Name, out string? raw) || string.IsNullOrWhiteSpace(raw))
                 return "";
 
             // the entry reads "love text/love ids/like text/like ids/dislike text/.../neutral text/..."
@@ -629,20 +654,25 @@ internal sealed class GameStateReader
     /// <summary>The festival on a given day, or an empty string.</summary>
     private static string FestivalOn(int day, Season season)
     {
+        bool english = LocalizedContentManager.CurrentLanguageCode == LocalizedContentManager.LanguageCode.en;
         try
         {
             if (Utility.isFestivalDay(day, season))
             {
                 Dictionary<string, string> dates = DataLoader.Festivals_FestivalDates(Game1.content);
                 if (dates.TryGetValue($"{Utility.getSeasonKey(season)}{day}", out string? name) && !string.IsNullOrWhiteSpace(name))
-                    return "the " + name;
+                    return FestivalNames.InSentence(name, english);
             }
 
-            if (Utility.TryGetPassiveFestivalDataForDay(day, season, null, out _, out PassiveFestivalData data) && data != null && data.ShowOnCalendar)
+            if (Utility.TryGetPassiveFestivalDataForDay(day, season, null, out string id, out PassiveFestivalData data) && data != null)
             {
-                string name = TokenParser.ParseText(data.DisplayName);
+                // The Night Market and the Desert Festival carry their own names. The Trout Derby
+                // and SquidFest have none in their data, and the game's calendar names them itself.
+                string name = data.ShowOnCalendar ? TokenParser.ParseText(data.DisplayName) ?? "" : "";
+                if (string.IsNullOrWhiteSpace(name) && (id is "TroutDerby" or "SquidFest"))
+                    name = Game1.content.LoadString("Strings\\1_6_Strings:" + id) ?? "";
                 if (!string.IsNullOrWhiteSpace(name))
-                    return "the " + name;
+                    return FestivalNames.InSentence(name, english);
             }
         }
         catch (Exception)

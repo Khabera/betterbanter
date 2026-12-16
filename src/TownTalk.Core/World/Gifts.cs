@@ -94,3 +94,79 @@ public static class GiftRules
         return opportunity.GiftsThisWeek < PerWeek || opportunity.IsSpouse || opportunity.IsBirthday;
     }
 }
+
+/// <summary>
+/// The dialogue keys the game looks through for a villager's reaction to a gift, in the game's
+/// own order. Since Stardew Valley 1.6.9 a line can be written for a taste as well as for an
+/// item or a kind of item, such as "AcceptGift_Positive_book_item".
+/// </summary>
+public static class GiftKeys
+{
+    /// <summary>The start of the keys for a gift on an ordinary day.</summary>
+    public const string Accept = "AcceptGift_";
+
+    /// <summary>The start of the keys for a gift on the villager's birthday.</summary>
+    public const string AcceptBirthday = "AcceptBirthdayGift_";
+
+    /// <summary>The start of the keys the game looks up for a reaction to a gift.</summary>
+    public static string Prefix(bool birthday)
+    {
+        return birthday ? AcceptBirthday : Accept;
+    }
+
+    /// <summary>
+    /// The words the game puts in a key for a taste: the exact one first, then the broad one it
+    /// falls back to. A gift the villager has no feelings about falls back to the pleased line.
+    /// </summary>
+    public static string[] TasteWords(string taste)
+    {
+        return taste switch
+        {
+            GiftTaste.Love => new[] { "Loved", "Positive" },
+            GiftTaste.Like => new[] { "Liked", "Positive" },
+            GiftTaste.Dislike => new[] { "Disliked", "Negative" },
+            GiftTaste.Hate => new[] { "Hated", "Negative" },
+            _ => new[] { "Neutral", "Positive" }
+        };
+    }
+
+    /// <summary>
+    /// The keys under which a line may be written for this item in particular, or for one of the
+    /// kinds of thing it is. A villager who has one of these has something of their own to say
+    /// about the gift.
+    /// </summary>
+    /// <param name="prefix">One of <see cref="Accept"/> or <see cref="AcceptBirthday"/>, or another prefix that takes no taste.</param>
+    /// <param name="qualifiedItemId">The item's id, such as "(O)74".</param>
+    /// <param name="contextTags">The item's context tags, such as "book_item".</param>
+    /// <param name="taste">One of <see cref="GiftTaste"/>, or null for keys that are not split by taste.</param>
+    public static IEnumerable<string> ForItem(string prefix, string qualifiedItemId, IEnumerable<string> contextTags, string? taste = null)
+    {
+        yield return prefix + qualifiedItemId;
+
+        List<string> tags = contextTags.Where(tag => !string.IsNullOrWhiteSpace(tag)).ToList();
+        if (taste != null)
+        {
+            string[] words = TasteWords(taste);
+            foreach (string tag in tags)
+            {
+                foreach (string word in words)
+                    yield return prefix + word + "_" + tag;
+            }
+        }
+
+        foreach (string tag in tags)
+            yield return prefix + tag;
+    }
+
+    /// <summary>
+    /// The keys for what a villager says about any gift they feel this way about, when nothing
+    /// is written for the item itself.
+    /// </summary>
+    public static IEnumerable<string> ForTaste(string prefix, string taste)
+    {
+        foreach (string word in TasteWords(taste))
+            yield return prefix + word;
+
+        yield return prefix.TrimEnd('_');
+    }
+}

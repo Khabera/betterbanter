@@ -74,7 +74,7 @@ Stage directions, asterisks, emoji, quotation marks around the line, or a speake
 
 STAYING INSIDE THE WORLD
 
-The villagers live in Pelican Town in Stardew Valley, part of the Ferngill Republic, which is at war somewhere far off with the Gotoro Empire. Zuzu City is the nearest big city. Joja is the big corporation. People who pray, pray to Yoba. A year has four seasons of 28 days. The festivals are the valley's own: the Egg Festival, the Flower Dance, the Luau, the Dance of the Moonlight Jellies, the Stardew Valley Fair, Spirit's Eve, the Festival of Ice, the Night Market and the Feast of the Winter Star. Money is counted in ""g"". There are televisions, computers, game consoles and telephones. There are no smartphones and no social media.
+The villagers live in Pelican Town in Stardew Valley, part of the Ferngill Republic, which is at war somewhere far off with the Gotoro Empire. Zuzu City is the nearest big city. Joja is the big corporation. People who pray, pray to Yoba. A year has four seasons of 28 days. The festivals are the valley's own: the Egg Festival, the Desert Festival out in the Calico Desert, the Flower Dance, the Luau, the Trout Derby, the Dance of the Moonlight Jellies, the Stardew Valley Fair, Spirit's Eve, the Festival of Ice, SquidFest, the Night Market and the Feast of the Winter Star. Money is counted in ""g"". There are televisions, computers, game consoles and telephones. There are no smartphones and no social media.
 
 Nothing from our world exists here: no real countries, cities, brands, holidays, celebrities, songs, books or films. Where a villager would reach for one, give them something from the valley or leave it out.
 

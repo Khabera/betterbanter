@@ -241,6 +241,58 @@ public class ConversationPromptTests
     }
 
     [Fact]
+    public void A_festival_that_runs_for_several_days_is_not_announced_twice()
+    {
+        string midway = PromptBuilder.RenderScene(Context(c =>
+        {
+            c.World.FestivalToday = "the Night Market";
+            c.World.FestivalTomorrow = "the Night Market";
+        }));
+        string eve = PromptBuilder.RenderScene(Context(c => c.World.FestivalTomorrow = "the Desert Festival"));
+
+        Assert.Contains("- Today is the Night Market.", Section(midway, "WORTH A MENTION TODAY"));
+        Assert.DoesNotContain("Tomorrow is", midway);
+        Assert.Contains("- Tomorrow is the Desert Festival.", Section(eve, "WORTH A MENTION TODAY"));
+    }
+
+    [Theory]
+    [InlineData("Egg Festival", "the Egg Festival")]
+    [InlineData("Luau", "the Luau")]
+    [InlineData("Desert Festival", "the Desert Festival")]
+    [InlineData("Trout Derby", "the Trout Derby")]
+    [InlineData("Night Market", "the Night Market")]
+    [InlineData("Feast of the Winter Star", "the Feast of the Winter Star")]
+    [InlineData("Spirit's Eve", "Spirit's Eve")]
+    [InlineData("SquidFest", "SquidFest")]
+    [InlineData("the Flower Dance", "the Flower Dance")]
+    [InlineData("  ", "")]
+    public void Festival_names_read_the_way_they_are_said(string name, string expected)
+    {
+        Assert.Equal(expected, FestivalNames.InSentence(name));
+    }
+
+    [Fact]
+    public void Festival_names_in_other_languages_are_left_as_the_game_gives_them()
+    {
+        Assert.Equal("Eierfest", FestivalNames.InSentence("Eierfest", english: false));
+    }
+
+    [Fact]
+    public void The_brief_names_every_festival_on_the_calendar()
+    {
+        // the Desert Festival, the Trout Derby and SquidFest arrived with Stardew Valley 1.6
+        foreach (string festival in new[]
+                 {
+                     "the Egg Festival", "the Desert Festival", "the Flower Dance", "the Luau", "the Trout Derby",
+                     "the Dance of the Moonlight Jellies", "the Stardew Valley Fair", "Spirit's Eve", "the Festival of Ice",
+                     "SquidFest", "the Night Market", "the Feast of the Winter Star"
+                 })
+        {
+            Assert.Contains(festival, Brief.Dialogue);
+        }
+    }
+
+    [Fact]
     public void What_was_said_and_the_subjects_raised_are_listed_so_neither_comes_round_again()
     {
         string scene = PromptBuilder.RenderScene(Context(c =>
