@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>TownTalk</AssemblyName>
+    <RootNamespace>TownTalk</RootNamespace>
+    <Version>0.1.0</Version>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <EnableHarmony>false</EnableHarmony>
+  </PropertyGroup>
+
+  <!--
+    Finds the game, references its assemblies, and copies the built mod (with manifest.json and
+    the assets folder) into the game's Mods folder. If it can't find the game on its own, set
+    GamePath as described in the README.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" Version="4.4.0" />
+  </ItemGroup>
+
+  <!--
+    The core library is compiled straight into the mod so the mod ships as a single DLL with
+    nothing extra for SMAPI to load.
+  -->
+  <ItemGroup>
+    <Compile Include="..\TownTalk.Core\**\*.cs" Exclude="..\TownTalk.Core\bin\**;..\TownTalk.Core\obj\**" LinkBase="Core" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,92 @@
+# TownTalk
+
+TownTalk is a Stardew Valley mod that gives the villagers something new to say. Each villager keeps a memory of what has happened between them and the farmer, knows what kind of day it is in the valley, and speaks in their own voice. The lines are written by Claude through the Claude API and are shaped to sit beside the game's own writing, so a line from Shane on a wet Tuesday evening in the saloon reads like Shane and not like a chatbot.
+
+The mod never takes anything away from the game. When a new line is ready it stands in for the villager's ordinary line of the day; when it isn't, or when the API is slow, unreachable or declines, the villager says exactly what the game would have had them say. Questions, quest dialogue, gift reactions, festival lines and every heart event stay as ConcernedApe wrote them.
+
+## How it works
+
+When the farmer comes within about twenty tiles of a villager, the mod prepares a line for them in the background. By the time the farmer walks over and talks, the line is already waiting in the villager's dialogue, and the game shows it the way it shows any other line, portrait and all. Talking to the same villager again gives a second, different line. Because the game's own code displays the dialogue, friendship points, gifts and quests behave as they always have. No Harmony patches are involved.
+
+Each request to Claude is built from three parts. The first is a writer's brief that describes how Stardew dialogue works and which habits give a generated line away; it is identical for every villager and every request, so the API caches it. The second is the villager's character sheet: a personality card from this repository, plus their birthday and favourite gifts and a handful of their real lines, all read from your own copy of the game. The third is the moment itself: the date and hour, the weather and tomorrow's forecast, a festival today or tomorrow, where the villager is standing and who else is there, how close they are to the farmer, what has changed around town, and what the villager remembers.
+
+Memory is an event log with a summary on top. During the day the mod notes what a villager would remember: the first meeting, gifts and how they landed, conversations, friendship deepening or souring, dating, engagement, marriage and divorce, favours done through the notice board, and the cutscenes the farmer shares with them (including what the villager said). When the day ends, Claude rewrites each affected villager's overall impression of the farmer in a few sentences, so that a villager's sense of the farmer survives for years without the prompt growing. For each line, the mod picks the handful of memories that matter most right now, weighing how important they were, how recent they are, whether today's scene brings them to mind, and whether it is the anniversary of something. Town-wide changes such as the bus being repaired or the Community Center reopening are remembered once and known to everyone.
+
+Every reply passes through a filter before it can reach the game. The filter strips anything the game's dialogue parser would treat as a command, removes stage directions and speaker labels, and throws the line out if it runs long, mentions the real world, breaks the fourth wall, uses language too strong for the game, repeats something the villager said recently, or touches a secret the villager is still keeping. A rejected draft is retried once with the reason attached, and after that the game's line stands. Each personality card lists the things a villager only shares at a given heart level; until then the writer is told only the topic to steer around, never the secret itself.
+
+## Installing
+
+You need Stardew Valley 1.6.9 or later, SMAPI 4.1 or later, the .NET 6 SDK or newer to build, and a Claude API key from the Claude Console.
+
+Build the mod from the repository root with `dotnet build src/TownTalk`. The build finds your game, compiles against it, and copies the finished mod into the game's `Mods/TownTalk` folder; it also leaves a release zip in `src/TownTalk/bin`. If the build can't find the game, create a file named `stardewvalley.targets` in your home folder with this content, using the folder that holds the Stardew Valley executable:
+
+```xml
+<Project>
+  <PropertyGroup>
+    <GamePath>C:\Path\To\Stardew Valley</GamePath>
+  </PropertyGroup>
+</Project>
+```
+
+Run the game once through SMAPI so it creates `Mods/TownTalk/config.json`, then close it, put your API key in the `ApiKey` field, and start the game again. Alternatively, leave `ApiKey` empty and set the `ANTHROPIC_API_KEY` environment variable. The key is read from your machine and sent only to the Claude API. `config.json` and the `memories` folder are both listed in `.gitignore` so neither can be committed by accident.
+
+To confirm everything is connected, load a save and type `towntalk_test Abigail` in the SMAPI console. It asks Claude for one line and prints the reply and the filter's verdict without showing anything in the game.
+
+## Settings and commands
+
+Settings live in `config.json` and take effect the next time the game starts.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `Enabled` | `true` | Turns the mod off without uninstalling it. |
+| `ApiKey` | empty | Your Claude API key. Empty means use `ANTHROPIC_API_KEY`. |
+| `Model` | `claude-opus-5-5` | The model that writes dialogue. |
+| `SummaryModel` | `claude-opus-5-5` | The model that writes nightly impressions. |
+| `Effort` | `low` | How much the model deliberates before writing. Low is quickest and suits a single short line. |
+| `UseRefusalFallback` | `true` | Lets the API pass a request to another Claude model when a safety check declines it, instead of failing. |
+| `RequestTimeoutSeconds` | `25` | How long to wait for a reply before keeping the game's line. |
+| `MaxLinesPerVillagerPerDay` | `2` | New lines one villager can say in a day. Setting it to 1 roughly halves the cost. |
+| `MaxNearbyVillagers` | `4` | How many of the nearest villagers have a line prepared at once. |
+| `NearbyTiles` | `20` | How close a villager must be before a line is prepared. |
+| `MaxRequestsPerDay` | `60` | A ceiling on dialogue requests per in-game day. Once reached, villagers use the game's lines until morning. |
+| `MaxCharactersPerBox` | `220` | The longest a single dialogue box may run. |
+| `KeepGameLines` | `false` | When true, a villager says the game's line first and the new line when spoken to again. |
+| `NightlySummaries` | `true` | Rewrites each villager's impression of the farmer at day's end. |
+| `TalkForVillagersWithoutCards` | `false` | Also writes for villagers with no card, such as ones added by other mods, using only their existing dialogue for voice. |
+| `LogPrompts` | `false` | Writes every prompt and reply to the SMAPI log. |
+
+Four commands are available in the SMAPI console. `towntalk_status` shows whether the mod is running, how many requests it has used today, and the session's token use and cost. `towntalk_prompt <villager>` prints the full prompt that would be sent for a villager right now, without sending it. `towntalk_test <villager>` sends one request and prints the result without showing it in the game. `towntalk_forget <villager>` wipes what a villager remembers about the farmer.
+
+## What it costs
+
+With the default model, one line costs somewhere around three quarters of a cent to one cent: about a thousand uncached input tokens for the character sheet and the scene, the cached brief at a twentieth of the normal input price, and a few hundred output tokens. That figure is an estimate from list prices and token counts, not a measurement. A day in which the mod prepares twenty-five lines comes to roughly a quarter of a dollar, and the default ceiling of sixty requests bounds a single in-game day at about sixty cents, with up to twelve nightly impressions on top. Lines are prepared for villagers you walk near whether or not you stop to talk, which is what makes them instant when you do; `MaxNearbyVillagers`, `MaxLinesPerVillagerPerDay` and `MaxRequestsPerDay` are the levers if you want to spend less, and switching `Model` to `claude-sonnet-5-5` halves the price per line.
+
+`towntalk_status` in the SMAPI console reports the real numbers for your session: requests made, tokens used, the share of input served from the prompt cache, and the cost at list prices.
+
+## Memory files
+
+Memories are kept as plain JSON in `Mods/TownTalk/memories/<save name>/`, one file per villager and one for the town. They are meant to be read, and can be edited or deleted while the game is closed.
+
+The game only saves overnight, so the mod only writes memories when the game saves. If you quit without sleeping, the day is lost from both the save and the villagers' memories, and they stay in step. Loading an older copy of a save winds memory back to match it: anything dated on or after the day the save opens on is dropped.
+
+Each request sends the farmer's name, the farm's name, the names of the farmer's spouse, children and pet, and the villager's memories of in-game events to the Claude API under your own key. Nothing else leaves your computer, and nothing is sent anywhere but the Claude API.
+
+## Changing how villagers sound
+
+The personality cards are in `src/TownTalk/assets/cards` (and in `Mods/TownTalk/assets/cards` once installed). Each card describes who the villager is, their temperament, how they talk, what their days look like, the people around them, how they behave at each stage of closeness, what they would never do, and what they keep private until a given heart level. The cards are written from the game's canon in this project's own words; none of the game's text is shipped here, and the sample lines that carry each villager's voice are read from your installed game at run time, so they match your language and any dialogue mods you use. A card for a villager added by another mod is just one more entry in a JSON file in that folder.
+
+The writer's brief is in `src/TownTalk.Core/Prompting/Brief.cs`. It is the part of the prompt that most determines whether a line sounds like the game or like a machine, and it must stay free of anything that changes between requests so the API can keep caching it.
+
+The filter's word lists have built-in defaults. To replace them, create `assets/lore.json` beside the cards with any of three arrays: `realWorldTerms`, `outOfWorldPhrases` and `strongLanguage`.
+
+To try changes without starting the game, `dotnet run --project tools/PromptPreview -- Shane --hearts 6 --weather raining --location "The Stardrop Saloon" --time 1900` prints the complete prompt for a made-up scene, and adding `--send 5` asks Claude for five lines and shows each one alongside the filter's verdict.
+
+## What has been checked and what hasn't
+
+The core library, which holds memory, retrieval, the prompt, the filter and the API client, has no dependency on the game. It compiles cleanly and is covered by 145 unit tests, which run with `dotnet test tests/TownTalk.Core.Tests` and don't need the game installed.
+
+The mod layer, which reads the game's state and places lines into dialogue, was written without access to a copy of the game. It has been type-checked against the decompiled source of Stardew Valley 1.6 and the source of SMAPI with no errors, and its behaviour follows a close reading of the game's dialogue code, but it has not yet been compiled by the real mod build or run in the game. No request has been sent to the live API from this code either, so the first `towntalk_test` is the first real one. Expect the first play session to turn up things to adjust.
+
+The mod runs for the player hosting the farm; farmhands in multiplayer get the game's own lines. Typing your own replies to villagers is not part of this version. Settings are read at startup, and there is no in-game settings menu yet.
+
+The repository has four parts. `src/TownTalk.Core` is the game-independent library. `src/TownTalk` is the SMAPI mod; it compiles the core's source files into its own DLL so the mod ships as one assembly, and it calls the Claude API over plain HTTPS so there are no bundled libraries to clash with the game's. `tests/TownTalk.Core.Tests` holds the unit tests and `tools/PromptPreview` the prompt preview tool.

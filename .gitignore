@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.swp
+# Player data and secrets never belong in the repository
+config.json
+memories/
+*.zip

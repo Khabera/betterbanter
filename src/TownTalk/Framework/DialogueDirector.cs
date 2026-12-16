@@ -1,0 +1,834 @@
+using Microsoft.Xna.Framework;
+using StardewModdingAPI;
+using StardewValley;
+using StardewValley.Menus;
+using TownTalk.Core.Characters;
+using TownTalk.Core.Guardrails;
+using TownTalk.Core.Llm;
+using TownTalk.Core.Memory;
+using TownTalk.Core.Prompting;
+using TownTalk.Core.World;
+
+namespace TownTalk.Framework;
+
+/// <summary>
+/// Decides who gets a new line, asks for it, checks it, and hands it to the game.
+///
+/// Lines are prepared ahead of time for the villagers nearest the farmer, so that by the time
+/// the farmer walks over and talks, the line is already waiting in the villager's dialogue. If
+/// it isn't ready, or anything at all goes wrong, the villager simply says what the game would
+/// have had them say. The game's own code shows the line, so friendship, quests and gifts all
+/// behave as they always do.
+/// </summary>
+internal sealed class DialogueDirector
+{
+    private enum SlotState
+    {
+        /// <summary>Nothing prepared.</summary>
+        Idle,
+
+        /// <summary>A request is with the API.</summary>
+        Requesting,
+
+        /// <summary>A line has passed the filter and is waiting for a safe moment to be placed.</summary>
+        Ready,
+
+        /// <summary>The line is in the villager's dialogue, waiting for the farmer to talk to them.</summary>
+        Placed
+    }
+
+    /// <summary>One villager's state for the day.</summary>
+    private sealed class Slot
+    {
+        public string Name = "";
+        public SlotState State = SlotState.Idle;
+        public FilteredLine? Line;
+        public string GameText = "";
+        public Dialogue? Placed;
+        public Dialogue? Replaced;
+        public int LinesToday;
+        public int RequestsToday;
+        public int PreparedTime;
+        public string PreparedLocation = "";
+        public int QuietUntil;
+    }
+
+    /// <summary>How many requests may be with the API at once.</summary>
+    private const int MaxConcurrentRequests = 3;
+
+    /// <summary>The most requests one villager can cost in a day, counting retries and refreshed lines.</summary>
+    private const int MaxRequestsPerVillagerPerDay = 4;
+
+    /// <summary>How many in-game minutes an unheard line stays usable before a fresh one is written.</summary>
+    private const int StaleAfterMinutes = 360;
+
+    /// <summary>
+    /// How long the API keeps the shared writer's brief cached after a request. Within this
+    /// window requests can run side by side and all read the cache; outside it, one request goes
+    /// first to write the cache so the others don't each pay full price for the same brief.
+    /// </summary>
+    private static readonly TimeSpan CacheWarmWindow = TimeSpan.FromSeconds(270);
+
+    /// <summary>Marks in the game's own dialogue text that do more than show words.</summary>
+    private static readonly string[] CommandMarks =
+    {
+        "$q", "$r", "$y", "$t ", "$v ", "$p ", "$1 ", "$action", "%revealtaste", "%item", "["
+    };
+
+    private readonly ModConfig config;
+    private readonly IMonitor monitor;
+    private readonly ILlmClient client;
+    private readonly UsageTracker usage;
+    private readonly MemoryStore store;
+    private readonly CardLibrary cards;
+    private readonly GameStateReader reader;
+    private readonly OutputFilter filter;
+    private readonly Action<Action> runOnMainThread;
+
+    private readonly Dictionary<string, Slot> slots = new(StringComparer.Ordinal);
+    private int generation;
+    private int inFlight;
+    private int requestsToday;
+    private int linesShownToday;
+    private bool disabled;
+    private string disabledReason = "";
+    private bool warnedBudget;
+    private int consecutiveFailures;
+    private DateTime pausedUntilUtc = DateTime.MinValue;
+    private DateTime lastReplyUtc = DateTime.MinValue;
+
+    public DialogueDirector(ModConfig config, IMonitor monitor, ILlmClient client, UsageTracker usage, MemoryStore store, CardLibrary cards, GameStateReader reader, OutputFilter filter, Action<Action> runOnMainThread)
+    {
+        this.config = config;
+        this.monitor = monitor;
+        this.client = client;
+        this.usage = usage;
+        this.store = store;
+        this.cards = cards;
+        this.reader = reader;
+        this.filter = filter;
+        this.runOnMainThread = runOnMainThread;
+    }
+
+    /// <summary>Whether the mod writes lines for a villager, by internal name.</summary>
+    public bool IsTracked(string name)
+    {
+        return this.config.TalkForVillagersWithoutCards || this.cards.TryGet(name, out _);
+    }
+
+    /// <summary>Drop everything in progress. Used when a save is opened or closed.</summary>
+    public void Reset()
+    {
+        this.generation++;
+        this.slots.Clear();
+        this.requestsToday = 0;
+        this.linesShownToday = 0;
+        this.warnedBudget = false;
+        this.consecutiveFailures = 0;
+        this.pausedUntilUtc = DateTime.MinValue;
+    }
+
+    /// <summary>Start a new day with a clean slate. The game has rebuilt every villager's dialogue overnight.</summary>
+    public void OnDayStarted()
+    {
+        this.Reset();
+    }
+
+    /// <summary>The day is over. Replies still on their way are for a day that no longer exists.</summary>
+    public void OnDayEnding()
+    {
+        this.generation++;
+        this.slots.Clear();
+    }
+
+    /// <summary>Called on every game tick while a save is loaded.</summary>
+    public void Tick(uint ticks)
+    {
+        if (!Context.IsWorldReady)
+            return;
+
+        // notice the moment one of our lines comes up on screen
+        if (Game1.activeClickableMenu is DialogueBox box && box.characterDialogue != null)
+        {
+            Slot? shown = null;
+            foreach (Slot slot in this.slots.Values)
+            {
+                if (slot.Placed != null && ReferenceEquals(slot.Placed, box.characterDialogue))
+                {
+                    shown = slot;
+                    break;
+                }
+            }
+
+            if (shown != null)
+                this.OnLineShown(shown);
+        }
+
+        if (ticks % 30 == 0)
+            this.Maintain();
+    }
+
+    /// <summary>
+    /// Look at who is near the farmer and prepare lines for those who have none. Called when the
+    /// farmer changes location, as the clock moves, and whenever a request finishes.
+    /// </summary>
+    public void Consider()
+    {
+        if (!this.CanWork())
+            return;
+
+        GameLocation? location = Game1.currentLocation;
+        if (location == null)
+            return;
+
+        Vector2 farmerTile = Game1.player.Tile;
+        var nearby = new List<KeyValuePair<NPC, float>>();
+        foreach (NPC npc in location.characters)
+        {
+            if (!this.IsCandidate(npc))
+                continue;
+            float distance = Vector2.Distance(npc.Tile, farmerTile);
+            if (distance <= this.config.NearbyTiles)
+                nearby.Add(new KeyValuePair<NPC, float>(npc, distance));
+        }
+
+        foreach (KeyValuePair<NPC, float> pair in nearby.OrderBy(p => p.Value).Take(Math.Max(1, this.config.MaxNearbyVillagers)))
+        {
+            NPC npc = pair.Key;
+            Slot slot = this.GetSlot(npc.Name);
+            this.DropIfStale(slot, npc);
+
+            if (slot.State != SlotState.Idle || !this.MayRequest(slot))
+                continue;
+            if (!this.HasCapacity())
+                break;
+
+            this.StartRequest(slot, npc, retryReason: "");
+        }
+    }
+
+    /// <summary>Build the prompt for a villager as it would be sent right now, for inspection.</summary>
+    public string PreviewPrompt(NPC npc)
+    {
+        if (!this.TryGetCard(npc, out CharacterCard card))
+            return $"There is no personality card for '{npc.Name}'.";
+
+        Slot slot = this.GetSlot(npc.Name);
+        LlmRequest request = PromptBuilder.BuildDialogue(this.BuildContext(npc, card, slot, ""));
+        return string.Join("\n\n----------\n\n", request.System.Select(block => block.Text.TrimEnd()).Append(request.User));
+    }
+
+    /// <summary>Ask for a line for a villager and write the result to the log without showing it in the game.</summary>
+    public void RunTest(NPC npc)
+    {
+        if (!this.client.IsConfigured)
+        {
+            this.monitor.Log("No API key is set, so there is nothing to test. See the README for where it goes.", LogLevel.Warn);
+            return;
+        }
+        if (!this.TryGetCard(npc, out CharacterCard card))
+        {
+            this.monitor.Log($"There is no personality card for '{npc.Name}'.", LogLevel.Warn);
+            return;
+        }
+
+        Slot slot = this.GetSlot(npc.Name);
+        DialogueContext context = this.BuildContext(npc, card, slot, "");
+        LlmRequest request = PromptBuilder.BuildDialogue(context);
+        FilterContext filterContext = this.BuildFilterContext(npc, card, context.State);
+        string name = npc.Name;
+        string model = this.config.Model;
+        this.monitor.Log($"Asking {model} for a line from {name}...", LogLevel.Info);
+
+        Task.Run(async () =>
+        {
+            LlmResponse response = await this.Send(request).ConfigureAwait(false);
+            this.runOnMainThread(() =>
+            {
+                this.usage.Record(response, model);
+                if (!response.IsOk)
+                {
+                    this.monitor.Log($"The request did not succeed ({response.Outcome}): {response.Error}", LogLevel.Warn);
+                    return;
+                }
+
+                FilterResult result = this.filter.Check(response.Text, filterContext);
+                this.monitor.Log($"Reply from {response.Model}:\n{response.Text.Trim()}", LogLevel.Info);
+                this.monitor.Log(result.Accepted && result.Line != null
+                    ? $"The filter accepted it. In the game {name} would say: {DialogueFormatter.ToGameString(result.Line, this.reader.PortraitCount(npc))}"
+                    : $"The filter set it aside: {result.Reason}", LogLevel.Info);
+            });
+        });
+    }
+
+    /// <summary>A few lines on what the director is doing, for the status command.</summary>
+    public string Describe()
+    {
+        var lines = new List<string>();
+        if (!this.config.Enabled)
+            lines.Add("The mod is turned off in config.json.");
+        else if (!this.client.IsConfigured)
+            lines.Add("No API key is set, so villagers are using the game's own lines.");
+        else if (this.disabled)
+            lines.Add($"Stopped for this session: {this.disabledReason}");
+        else if (DateTime.UtcNow < this.pausedUntilUtc)
+            lines.Add($"Paused for another {(int)(this.pausedUntilUtc - DateTime.UtcNow).TotalSeconds} seconds after failed requests.");
+        else
+            lines.Add("Running.");
+
+        lines.Add($"Today: {this.linesShownToday} new lines heard, {this.requestsToday} of {this.config.MaxRequestsPerDay} dialogue requests used, {this.inFlight} in progress.");
+
+        var waiting = this.slots.Values.Where(slot => slot.State is SlotState.Ready or SlotState.Placed).Select(slot => slot.Name).OrderBy(name => name).ToList();
+        if (waiting.Count > 0)
+            lines.Add($"Lines waiting to be heard: {string.Join(", ", waiting)}.");
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>Whether the mod may write lines for this villager at all today.</summary>
+    private bool IsCandidate(NPC npc)
+    {
+        if (npc == null || !npc.IsVillager || npc.IsInvisible || npc.isSleeping.Value || npc.EventActor || npc.SimpleNonVillagerNPC)
+            return false;
+        if (!this.TryGetCard(npc, out CharacterCard card) || card.FromYear > Game1.year)
+            return false;
+
+        // The first meeting belongs to the game's own introduction.
+        if (!Game1.player.friendshipData.ContainsKey(npc.Name))
+            return false;
+
+        // The dwarf speaks no language the farmer knows until the translation guide is found,
+        // and Krobus keeps silent on Fridays.
+        if (npc.Name == "Dwarf" && !Game1.player.canUnderstandDwarves)
+            return false;
+        if (npc.Name == "Krobus" && Game1.shortDayNameFromDayOfSeason(Game1.dayOfMonth) == "Fri")
+            return false;
+
+        try
+        {
+            return npc.CanSocialize;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private bool TryGetCard(NPC npc, out CharacterCard card)
+    {
+        if (this.cards.TryGet(npc.Name, out card))
+            return true;
+        if (!this.config.TalkForVillagersWithoutCards)
+            return false;
+
+        card = this.reader.GenericCard(npc);
+        return true;
+    }
+
+    private bool CanWork()
+    {
+        if (!this.config.Enabled || this.disabled || !Context.IsWorldReady)
+            return false;
+
+        if (!this.client.IsConfigured)
+            return false; // the mod says so once when the game starts
+
+        if (Game1.eventUp || Game1.isFestival() || DateTime.UtcNow < this.pausedUntilUtc)
+            return false;
+
+        if (this.requestsToday >= this.config.MaxRequestsPerDay)
+        {
+            if (!this.warnedBudget)
+            {
+                this.warnedBudget = true;
+                this.monitor.Log($"Today's limit of {this.config.MaxRequestsPerDay} dialogue requests has been reached. Villagers will use the game's own lines until tomorrow. The limit is MaxRequestsPerDay in config.json.", LogLevel.Info);
+            }
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool MayRequest(Slot slot)
+    {
+        return slot.LinesToday < this.config.MaxLinesPerVillagerPerDay
+            && slot.RequestsToday < MaxRequestsPerVillagerPerDay
+            && Game1.timeOfDay >= slot.QuietUntil;
+    }
+
+    private bool HasCapacity()
+    {
+        bool cacheIsWarm = DateTime.UtcNow - this.lastReplyUtc < CacheWarmWindow;
+        return this.inFlight < (cacheIsWarm ? MaxConcurrentRequests : 1);
+    }
+
+    private Slot GetSlot(string name)
+    {
+        if (!this.slots.TryGetValue(name, out Slot? slot))
+        {
+            slot = new Slot { Name = name };
+            this.slots[name] = slot;
+        }
+        return slot;
+    }
+
+    private DialogueContext BuildContext(NPC npc, CharacterCard card, Slot slot, string retryReason)
+    {
+        VillagerState state = this.reader.ReadVillager(npc, slot.LinesToday);
+        return new DialogueContext
+        {
+            Card = card,
+            Facts = this.reader.ReadFacts(npc),
+            State = state,
+            World = this.reader.ReadWorld(npc, this.store.Town),
+            Memory = this.store.Get(npc.Name),
+            Town = this.store.Town,
+            SampleLines = this.reader.ReadSampleLines(npc, state.Hearts),
+            RetryReason = retryReason
+        };
+    }
+
+    private FilterContext BuildFilterContext(NPC npc, CharacterCard card, VillagerState state)
+    {
+        bool isPartner = state.Relationship is RelationshipStatus.Dating or RelationshipStatus.Engaged or RelationshipStatus.Married;
+        return new FilterContext
+        {
+            RecentLines = this.store.Get(npc.Name).RecentLines.Select(line => line.Text).ToList(),
+            GuardedTerms = OutputFilter.GuardedTermsFor(card, state.Hearts, isPartner),
+            IsPartner = isPartner,
+            MaxCharsPerBox = this.config.MaxCharactersPerBox,
+            SpeakerName = string.IsNullOrWhiteSpace(npc.displayName) ? npc.Name : npc.displayName,
+            AllowedNames = this.reader.ReadPlayerNames()
+        };
+    }
+
+    private void StartRequest(Slot slot, NPC npc, string retryReason)
+    {
+        if (!this.TryGetCard(npc, out CharacterCard card))
+            return;
+
+        DialogueContext context;
+        LlmRequest request;
+        FilterContext filterContext;
+        try
+        {
+            context = this.BuildContext(npc, card, slot, retryReason);
+            request = PromptBuilder.BuildDialogue(context);
+            filterContext = this.BuildFilterContext(npc, card, context.State);
+        }
+        catch (Exception ex)
+        {
+            this.monitor.Log($"Couldn't put together a prompt for {npc.Name}, so they keep the game's line: {ex.Message}", LogLevel.Trace);
+            this.GiveUp(slot);
+            return;
+        }
+
+        slot.State = SlotState.Requesting;
+        slot.RequestsToday++;
+        slot.PreparedTime = Game1.timeOfDay;
+        slot.PreparedLocation = Game1.currentLocation?.NameOrUniqueName ?? "";
+        this.requestsToday++;
+        this.inFlight++;
+
+        if (this.config.LogPrompts)
+            this.monitor.Log($"Prompt for {npc.Name}:\n{request.System.Last().Text}\n\n{request.User}", LogLevel.Debug);
+
+        string name = npc.Name;
+        string model = this.config.Model;
+        int generation = this.generation;
+        bool isRetry = retryReason.Length > 0;
+
+        Task.Run(async () =>
+        {
+            LlmResponse response = await this.Send(request).ConfigureAwait(false);
+            this.runOnMainThread(() => this.OnResponse(name, generation, response, filterContext, isRetry, model));
+        });
+    }
+
+    /// <summary>Send a request, turning anything unexpected into an ordinary failure.</summary>
+    private async Task<LlmResponse> Send(LlmRequest request)
+    {
+        try
+        {
+            return await this.client.CompleteAsync(request, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return new LlmResponse { Outcome = LlmOutcome.Unavailable, Error = ex.Message };
+        }
+    }
+
+    private void OnResponse(string name, int generation, LlmResponse response, FilterContext filterContext, bool isRetry, string model)
+    {
+        this.inFlight = Math.Max(0, this.inFlight - 1);
+        this.usage.Record(response, model);
+
+        if (response.Outcome is LlmOutcome.Ok or LlmOutcome.Truncated or LlmOutcome.Refused)
+        {
+            this.lastReplyUtc = DateTime.UtcNow;
+            this.consecutiveFailures = 0;
+        }
+
+        if (generation != this.generation || !Context.IsWorldReady)
+            return; // the day ended, or the save was closed, while the request was out
+
+        Slot slot = this.GetSlot(name);
+        if (slot.State != SlotState.Requesting)
+            return;
+
+        if (this.config.LogPrompts && !string.IsNullOrWhiteSpace(response.Text))
+            this.monitor.Log($"Reply for {name} ({response.Outcome}, {response.Model}):\n{response.Text.Trim()}", LogLevel.Debug);
+
+        NPC? npc = Game1.getCharacterFromName(name);
+        switch (response.Outcome)
+        {
+            case LlmOutcome.Ok:
+            {
+                FilterResult result = this.filter.Check(response.Text, filterContext);
+                if (result.Accepted && result.Line != null && npc != null)
+                {
+                    slot.Line = result.Line;
+                    slot.GameText = DialogueFormatter.ToGameString(result.Line, this.reader.PortraitCount(npc));
+                    slot.State = SlotState.Ready;
+                    this.TryPlace(slot, npc);
+                }
+                else
+                {
+                    this.monitor.Log($"A draft for {name} was set aside: {result.Reason}", LogLevel.Trace);
+                    this.RetryOrGiveUp(slot, npc, isRetry, result.Reason);
+                }
+                break;
+            }
+
+            case LlmOutcome.Truncated:
+                this.monitor.Log($"A reply for {name} was cut off before it finished.", LogLevel.Trace);
+                this.RetryOrGiveUp(slot, npc, isRetry, "it ran too long; keep it to one or two short dialogue boxes");
+                break;
+
+            case LlmOutcome.Refused:
+                this.monitor.Log($"The model declined to write a line for {name}. They keep the game's line.", LogLevel.Trace);
+                this.GiveUp(slot);
+                break;
+
+            case LlmOutcome.AuthError:
+                slot.State = SlotState.Idle;
+                this.Disable($"The Claude API did not accept the API key ({response.Error}). Check ApiKey in config.json, then restart the game.");
+                break;
+
+            case LlmOutcome.BadRequest:
+                slot.State = SlotState.Idle;
+                this.Disable($"The Claude API rejected the request ({response.Error}). Check the Model and Effort settings in config.json, then restart the game.");
+                break;
+
+            case LlmOutcome.RateLimited:
+                slot.State = SlotState.Idle;
+                this.Pause(response.RetryAfter ?? TimeSpan.FromSeconds(60), "the API asked us to slow down");
+                break;
+
+            default:
+                slot.State = SlotState.Idle;
+                this.consecutiveFailures++;
+                this.monitor.Log($"A request for {name} failed: {response.Error}", LogLevel.Trace);
+                if (this.consecutiveFailures >= 3)
+                {
+                    double minutes = Math.Min(10, 2 * Math.Pow(2, this.consecutiveFailures - 3));
+                    this.Pause(TimeSpan.FromMinutes(minutes), "several requests in a row failed");
+                }
+                break;
+        }
+
+        this.Consider();
+    }
+
+    private void RetryOrGiveUp(Slot slot, NPC? npc, bool wasRetry, string reason)
+    {
+        slot.State = SlotState.Idle;
+        if (!wasRetry && npc != null && this.CanWork() && this.MayRequest(slot) && this.IsCandidate(npc))
+            this.StartRequest(slot, npc, string.IsNullOrWhiteSpace(reason) ? "it did not read like something the villager would say" : reason);
+        else
+            this.GiveUp(slot);
+    }
+
+    /// <summary>Stop trying for this villager for a couple of in-game hours. They keep the game's line.</summary>
+    private void GiveUp(Slot slot)
+    {
+        slot.State = SlotState.Idle;
+        slot.Line = null;
+        slot.GameText = "";
+        slot.Placed = null;
+        slot.Replaced = null;
+        slot.QuietUntil = Game1.timeOfDay + 200;
+    }
+
+    private void Disable(string reason)
+    {
+        if (this.disabled)
+            return;
+
+        this.disabled = true;
+        this.disabledReason = reason;
+        this.monitor.Log($"{reason} Villagers will use the game's own lines until then.", LogLevel.Warn);
+    }
+
+    private void Pause(TimeSpan duration, string why)
+    {
+        this.pausedUntilUtc = DateTime.UtcNow + duration;
+        this.monitor.Log($"Pausing new lines for {(int)duration.TotalSeconds} seconds because {why}. Villagers use the game's own lines meanwhile.", LogLevel.Debug);
+    }
+
+    /// <summary>Keep prepared lines in place: put waiting lines into dialogue, and notice when the game has cleared one out.</summary>
+    private void Maintain()
+    {
+        if (!CanTouchDialogue())
+            return;
+
+        foreach (Slot slot in this.slots.Values)
+        {
+            if (slot.State != SlotState.Ready && slot.State != SlotState.Placed)
+                continue;
+
+            NPC? npc = Game1.getCharacterFromName(slot.Name);
+            if (npc == null)
+                continue;
+
+            if (slot.State == SlotState.Placed && (slot.Placed == null || !npc.CurrentDialogue.Contains(slot.Placed)))
+            {
+                // the game rebuilt this villager's dialogue (a conversation topic, an event);
+                // the line hasn't been heard, so it goes back to waiting
+                slot.Placed = null;
+                slot.Replaced = null;
+                slot.State = SlotState.Ready;
+            }
+
+            if (slot.State == SlotState.Ready)
+                this.TryPlace(slot, npc);
+        }
+    }
+
+    /// <summary>Whether it is safe to rearrange a villager's dialogue right now.</summary>
+    private static bool CanTouchDialogue()
+    {
+        return Game1.activeClickableMenu == null && !Game1.dialogueUp && !Game1.eventUp;
+    }
+
+    /// <summary>Put a waiting line into the villager's dialogue, if this is a moment when that can be done cleanly.</summary>
+    private bool TryPlace(Slot slot, NPC npc)
+    {
+        if (slot.State != SlotState.Ready || slot.Line == null || !CanTouchDialogue() || npc.TemporaryDialogue != null)
+            return false;
+
+        try
+        {
+            if (npc.Name == Game1.player.spouse && Game1.player.isMarriedOrRoommates())
+            {
+                // A spouse's morning line carries the day's chores and gifts, and the kiss is only
+                // offered while they have nothing left to say. Let both happen first.
+                if (npc.shouldSayMarriageDialogue.Value && npc.currentMarriageDialogue.Count > 0)
+                    return false;
+                if (Game1.player.getFriendshipHeartLevelForNPC(npc.Name) > 9 && !npc.hasBeenKissedToday.Value && Game1.timeOfDay < 2200)
+                    return false;
+            }
+
+            Stack<Dialogue> stack = npc.CurrentDialogue;
+            List<Dialogue> order = stack.ToList(); // first is what the villager would say next
+
+            var ours = new Dialogue(npc, null, slot.GameText);
+            Dialogue? replaced = null;
+
+            int index = order.FindIndex(line => this.IsEverydayLine(npc, line));
+            if (index >= 0)
+            {
+                if (this.config.KeepGameLines)
+                {
+                    order.Insert(index + 1, ours);
+                }
+                else
+                {
+                    replaced = order[index];
+                    order[index] = ours;
+                }
+            }
+            else if (order.All(IsPassingRemark))
+            {
+                // nothing of the game's is waiting, so this becomes the next thing they say
+                order.Add(ours);
+            }
+            else
+            {
+                // something the game wants said first (a question, a quest, a gift hint); wait for it
+                return false;
+            }
+
+            stack.Clear();
+            for (int i = order.Count - 1; i >= 0; i--)
+                stack.Push(order[i]);
+
+            slot.Placed = ours;
+            slot.Replaced = replaced;
+            slot.State = SlotState.Placed;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            this.monitor.Log($"Couldn't place a line for {npc.Name}, so they keep the game's line: {ex.Message}", LogLevel.Trace);
+            this.GiveUp(slot);
+            return false;
+        }
+    }
+
+    /// <summary>Take a prepared line back out, restoring the game's line if one was replaced.</summary>
+    private bool Withdraw(Slot slot, NPC npc)
+    {
+        if (slot.State == SlotState.Placed && slot.Placed != null)
+        {
+            if (!CanTouchDialogue())
+                return false;
+
+            try
+            {
+                Stack<Dialogue> stack = npc.CurrentDialogue;
+                List<Dialogue> order = stack.ToList();
+                int index = order.IndexOf(slot.Placed);
+                if (index >= 0)
+                {
+                    if (slot.Replaced != null)
+                        order[index] = slot.Replaced;
+                    else
+                        order.RemoveAt(index);
+
+                    stack.Clear();
+                    for (int i = order.Count - 1; i >= 0; i--)
+                        stack.Push(order[i]);
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        slot.State = SlotState.Idle;
+        slot.Line = null;
+        slot.GameText = "";
+        slot.Placed = null;
+        slot.Replaced = null;
+        return true;
+    }
+
+    /// <summary>
+    /// A line written for one place or part of the day shouldn't be said in another. If the
+    /// farmer meets the villager again somewhere else, or much later, drop the unheard line so a
+    /// fresh one is written.
+    /// </summary>
+    private void DropIfStale(Slot slot, NPC npc)
+    {
+        if (slot.State != SlotState.Ready && slot.State != SlotState.Placed)
+            return;
+
+        string here = Game1.currentLocation?.NameOrUniqueName ?? "";
+        bool moved = !string.Equals(slot.PreparedLocation, here, StringComparison.Ordinal);
+        bool later = Utility.CalculateMinutesBetweenTimes(slot.PreparedTime, Game1.timeOfDay) >= StaleAfterMinutes;
+        if (!moved && !later)
+            return;
+
+        if (slot.RequestsToday >= MaxRequestsPerVillagerPerDay)
+            return; // nothing better can be written today, so the old line stands
+
+        this.Withdraw(slot, npc);
+    }
+
+    /// <summary>One of our lines has just come up on screen: the villager has said it.</summary>
+    private void OnLineShown(Slot slot)
+    {
+        if (slot.Line != null)
+        {
+            this.store.RememberLine(slot.Name, Game1.Date.TotalDays, slot.Line.PlainText);
+            this.monitor.Log($"{slot.Name} said: {slot.Line.PlainText}", LogLevel.Trace);
+        }
+
+        slot.LinesToday++;
+        this.linesShownToday++;
+
+        // the game takes the line out of the villager's dialogue itself when the box closes
+        slot.State = SlotState.Idle;
+        slot.Line = null;
+        slot.GameText = "";
+        slot.Placed = null;
+        slot.Replaced = null;
+
+        // while the farmer reads, start on what the villager says if spoken to again
+        this.Consider();
+    }
+
+    /// <summary>
+    /// Whether a line in a villager's dialogue is one of the game's ordinary lines for the day,
+    /// the kind that only shows words. Anything that asks a question, hands over an item, moves a
+    /// quest along or reveals a gift taste is left exactly as it is.
+    /// </summary>
+    private bool IsEverydayLine(NPC npc, Dialogue line)
+    {
+        if (line.removeOnNextMove || line.temporaryDialogueKey != null || line.currentDialogueIndex != 0)
+            return false;
+        if (line.onFinish != null || line.answerQuestionBehavior != null)
+            return false;
+
+        string? key = line.TranslationKey?.Replace('/', '\\');
+        const string dialogueFolder = @"Characters\Dialogue\";
+        if (key == null || !key.StartsWith(dialogueFolder, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        int colon = key.LastIndexOf(':');
+        if (colon < 0 || colon == key.Length - 1)
+            return false;
+        string asset = key[..colon];
+        string entry = key[(colon + 1)..];
+
+        if (asset.Contains("MarriageDialogue", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        foreach (DialogueLine part in line.dialogues)
+        {
+            if (part.SideEffects != null || (part.Text != null && part.Text.Contains('[')))
+                return false;
+        }
+
+        var answers = line.getNPCResponseOptions();
+        if (answers != null && answers.Count > 0)
+            return false;
+
+        string? raw = null;
+        try
+        {
+            if (asset.EndsWith(@"\rainy", StringComparison.OrdinalIgnoreCase))
+            {
+                Game1.content.Load<Dictionary<string, string>>(asset).TryGetValue(entry, out raw);
+            }
+            else if (CanonLines.IsEverydayKey(entry))
+            {
+                Dictionary<string, string>? sheet = npc.Dialogue;
+                sheet?.TryGetValue(entry, out raw);
+            }
+        }
+        catch (Exception)
+        {
+            raw = null;
+        }
+
+        if (raw == null)
+            return false; // if we can't see what the line does, leave it alone
+
+        foreach (string mark in CommandMarks)
+        {
+            if (raw.Contains(mark, StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>A remark the game attaches to a place, which it clears away itself when the villager moves on.</summary>
+    private static bool IsPassingRemark(Dialogue line)
+    {
+        return line.removeOnNextMove || line.temporaryDialogueKey != null;
+    }
+}

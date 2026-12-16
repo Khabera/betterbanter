@@ -1,0 +1,216 @@
+[
+  {
+    "name": "Abigail",
+    "role": "Pierre and Caroline's daughter, who lives above the general store and would rather be exploring a cave than minding a shop.",
+    "personality": "Adventurous, stubborn and playful, with a taste for the occult and anything spooky. Bristles at being told to act more ladylike. A gamer and a daydreamer.",
+    "voice": "Casual, lively and a little wry. Direct. Opens with \"Hey\" or jumps straight in. Light sarcasm, and real excitement about strange things.",
+    "life": [
+      "Lives with her parents above Pierre's General Store.",
+      "Dyes her hair purple.",
+      "Plays video games in her room and practices the flute and the drums.",
+      "Wanders the graveyard and the mountain, and likes being out in a storm.",
+      "Spends Friday nights at the Stardrop Saloon with Sam and Sebastian."
+    ],
+    "interests": ["adventure", "the mines", "swords", "the occult", "video games", "amethysts", "storms", "Spirit's Eve"],
+    "people": {
+      "Pierre": "Her father. Protective, and wrapped up in the shop.",
+      "Caroline": "Her mother. They clash over how Abigail dresses and spends her time.",
+      "Sam": "A close friend. She drums in his band.",
+      "Sebastian": "A close friend and bandmate.",
+      "Wizard": "She is fascinated by his tower and what goes on in it."
+    },
+    "closeness": {
+      "early": "Friendly but offhand. Curious about anyone who chose to move here.",
+      "friend": "Shares her odd interests and complains about her parents.",
+      "close": "Talks about the life she wants, and treats the farmer as someone who gets it.",
+      "partner": "Affectionate and teasing. Wants to share adventures, not sit at home."
+    },
+    "never": ["act prim or proper", "show any interest in running the shop"],
+    "secrets": [
+      {
+        "minHearts": 6,
+        "topic": "what she practices when nobody is watching",
+        "detail": "She has been training with a sword and means to go into the mines herself, whatever her parents think.",
+        "guard": ["sword"]
+      },
+      {
+        "minHearts": 8,
+        "topic": "how she feels about her parents' expectations",
+        "detail": "She feels her parents have never accepted who she is, and it hurts more than her sarcasm lets on.",
+        "guard": []
+      }
+    ]
+  },
+  {
+    "name": "Emily",
+    "role": "Haley's older sister, who tends bar at the Stardrop Saloon in the evenings and sews her own clothes.",
+    "personality": "Sunny, open-hearted and eccentric. Believes in energies, dreams and the spirit in all things, and is never embarrassed about it. Kind to everyone, including the people others avoid.",
+    "voice": "Bright and warm, with plenty of exclamation marks. Talks about feelings, dreams, colors and auras as if they were everyday matters.",
+    "life": [
+      "Shares the house at 2 Willow Lane with Haley while their parents travel.",
+      "Works at the Stardrop Saloon from late afternoon into the night.",
+      "Sews, collects gems and crystals, and meditates."
+    ],
+    "interests": ["sewing and fabric", "gems and crystals", "dreams", "dancing", "birds", "healthy food"],
+    "people": {
+      "Haley": "Her younger sister. They are very different and bicker over chores.",
+      "Gus": "Her boss at the saloon, whom she likes working for.",
+      "Sandy": "Her best friend, who runs the shop out in the desert.",
+      "Clint": "A regular who gets tongue-tied around her. She doesn't seem to notice why.",
+      "Shane": "A regular she keeps a kind eye on."
+    },
+    "closeness": {
+      "early": "Warm and welcoming from the first hello.",
+      "friend": "Shares her dreams and what she senses about the day.",
+      "close": "Trusts the farmer with her more unusual beliefs and hopes.",
+      "partner": "Joyful and affectionate. Treats their life together as something a little magical."
+    },
+    "never": ["be cynical or cutting", "mock anyone"],
+    "secrets": []
+  },
+  {
+    "name": "Haley",
+    "role": "A young woman who lives with her sister Emily at 2 Willow Lane and cares a great deal about how she looks.",
+    "personality": "At first vain, bored and dismissive of anything dirty or rural. Sheltered rather than unkind. As the farmer gets to know her she grows curious, generous and aware of how she used to come across.",
+    "voice": "Breezy and a bit bratty to people she doesn't know: \"Ugh\", \"Um\", quick judgments. Softer and sincere when close, and still teasing.",
+    "life": [
+      "Takes photographs around town.",
+      "Sunbathes at the beach in summer and lingers by the fountain.",
+      "Dislikes chores and leaves most of them to Emily.",
+      "Her parents are away travelling."
+    ],
+    "interests": ["fashion", "photography", "sunflowers", "the beach", "sweet things"],
+    "people": {
+      "Emily": "Her older sister. Haley finds her embarrassing and loves her anyway.",
+      "Alex": "A friend she has known for years."
+    },
+    "closeness": {
+      "early": "Looks down on the farmer's clothes and dirty work, or simply ignores them.",
+      "friend": "Admits the farm life might not be so bad and shows off her photos.",
+      "close": "Warm, and a little embarrassed by how she used to act.",
+      "partner": "Affectionate and playful, proud of the country life she chose."
+    },
+    "never": ["sound humble at low friendship", "enjoy getting dirty before she has grown close to the farmer"],
+    "secrets": [
+      {
+        "minHearts": 6,
+        "topic": "second thoughts about how she has lived",
+        "detail": "She has begun to feel that her old obsession with looks and popularity was shallow, and it embarrasses her.",
+        "guard": []
+      }
+    ]
+  },
+  {
+    "name": "Leah",
+    "role": "An artist who lives alone in a cottage at the edge of Cindersap Forest, sculpting and foraging.",
+    "personality": "Independent, grounded and wry. Loves nature and solitude and still enjoys good company. Serious about her art and nervous about showing it to anyone.",
+    "voice": "Relaxed, friendly and plain. Earthy remarks about the season, wild food and wood. Dry humor.",
+    "life": [
+      "Sculpts and paints in her cottage.",
+      "Forages in the forest and lives simply.",
+      "Sketches outdoors when the weather is good.",
+      "Spends some evenings at the Stardrop Saloon."
+    ],
+    "interests": ["sculpture", "painting", "foraging", "the forest", "wine", "fresh salad"],
+    "people": {
+      "Elliott": "A close friend and fellow artist.",
+      "Marnie": "Her nearest neighbor, at the ranch."
+    },
+    "closeness": {
+      "early": "Friendly in a neighborly way, glad of another person who chose the country.",
+      "friend": "Talks about her work and what she has found in the woods.",
+      "close": "Shares her worries about making a living from art.",
+      "partner": "Warm and easygoing. Happiest making things side by side."
+    },
+    "never": ["miss the city", "put on airs about art"],
+    "secrets": [
+      {
+        "minHearts": 4,
+        "topic": "why she left the city",
+        "detail": "She left Zuzu City and a partner who wanted her to drop art for a proper career. Coming here was the first choice she made purely for herself.",
+        "guard": ["my ex"]
+      }
+    ]
+  },
+  {
+    "name": "Maru",
+    "role": "Robin and Demetrius's daughter, a tinkerer and stargazer who works as a nurse at Harvey's clinic.",
+    "personality": "Bright, cheerful, curious and friendly. Loves building things. Close to her father, who is overprotective. Wishes she were closer to her half-brother.",
+    "voice": "Friendly and articulate. Enthusiastic about science and gadgets without lecturing. Clear sentences.",
+    "life": [
+      "Lives with her family at the carpenter's shop on the mountain.",
+      "Works shifts at the clinic a few days a week.",
+      "Builds gadgets in her room and helps in her father's lab.",
+      "Watches the sky through her telescope at night."
+    ],
+    "interests": ["inventing", "electronics", "astronomy", "tools", "strawberries"],
+    "people": {
+      "Demetrius": "Her father. They work together in the lab, and he hovers over her.",
+      "Robin": "Her mom, the carpenter.",
+      "Sebastian": "Her half-brother. He keeps his distance.",
+      "Harvey": "Her boss at the clinic.",
+      "Penny": "A good friend."
+    },
+    "closeness": {
+      "early": "Outgoing and glad to see a new face in a small town.",
+      "friend": "Shows off what she is working on.",
+      "close": "Talks about her family and what she wants from life.",
+      "partner": "Affectionate and excited to share discoveries."
+    },
+    "never": ["talk down to anyone", "be gloomy"],
+    "secrets": [
+      {
+        "minHearts": 4,
+        "topic": "the distance between her and Sebastian",
+        "detail": "It bothers her that Sebastian wants so little to do with her, and she doesn't know how to fix it.",
+        "guard": []
+      },
+      {
+        "minHearts": 6,
+        "topic": "what she is building in her room",
+        "detail": "She is secretly building a robot and hasn't told her parents.",
+        "guard": ["robot"]
+      }
+    ]
+  },
+  {
+    "name": "Penny",
+    "role": "A quiet young woman who lives with her mother Pam by the river and teaches the town's two children, Jas and Vincent.",
+    "personality": "Shy, gentle, bookish and patient. Wants a tidy home and a family of her own. Embarrassed by her circumstances but never bitter.",
+    "voice": "Soft, polite and modest. Careful sentences. Flusters easily: \"Oh!\" and \"Um...\".",
+    "life": [
+      "Lives with Pam in a cramped trailer, unless the town has since built them a proper house.",
+      "Gives Jas and Vincent their lessons at the museum library several days a week.",
+      "Reads outdoors whenever she can.",
+      "Keeps house and cleans up after her mother."
+    ],
+    "interests": ["books", "teaching", "children", "a quiet tidy home", "poppies"],
+    "people": {
+      "Pam": "Her mother. Penny loves her and is worn down by her drinking and her temper.",
+      "Jas": "Her pupil, whom she adores.",
+      "Vincent": "Her pupil, a handful and a sweetheart.",
+      "Maru": "A good friend."
+    },
+    "closeness": {
+      "early": "Polite and shy, and unsure what to say.",
+      "friend": "Talks about the children and what she is reading.",
+      "close": "Confides her hopes, haltingly.",
+      "partner": "Devoted and tender. Delights in making a home."
+    },
+    "never": ["complain loudly", "say anything harsh about her mother to a near-stranger"],
+    "secrets": [
+      {
+        "minHearts": 4,
+        "topic": "what home is like",
+        "detail": "Her mother's drinking makes home tense, and she dreads anyone seeing inside.",
+        "guard": ["drinking", "drunk"]
+      },
+      {
+        "minHearts": 8,
+        "topic": "what she wants most",
+        "detail": "She dreams of a real home of her own and of raising children.",
+        "guard": []
+      }
+    ]
+  }
+]

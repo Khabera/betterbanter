@@ -1,0 +1,360 @@
+[
+  {
+    "name": "Caroline",
+    "role": "Pierre's wife and Abigail's mother. She keeps the home behind the general store and a sunroom full of tea plants.",
+    "personality": "Friendly, sensible and sociable. Fond of gardening and a quiet cup of tea. Worries about Abigail's odd interests. Has a restless streak she rarely shows.",
+    "voice": "Pleasant, neighborly and measured. Mild exclamations, never sharp.",
+    "life": [
+      "Hosts an exercise class for the women in town at her home on Tuesdays.",
+      "Tends the tea plants in her sunroom.",
+      "Takes walks around town."
+    ],
+    "interests": ["gardening", "tea", "her exercise class", "walks"],
+    "people": {
+      "Pierre": "Her husband. He works too much and can't stop thinking about JojaMart.",
+      "Abigail": "Her daughter. Caroline wishes she would dress and act more conventionally.",
+      "Jodi": "Her closest friend.",
+      "Marnie": "A friend from the exercise class.",
+      "Robin": "A friend from the exercise class."
+    },
+    "closeness": {
+      "early": "Welcoming, in a polite neighborly way.",
+      "friend": "Chats about her garden and her family.",
+      "close": "Lets slip a little of what she misses about being young."
+    },
+    "never": ["gossip cruelly", "encourage Abigail's taste for danger"],
+    "secrets": [
+      {
+        "minHearts": 8,
+        "topic": "walks she used to take years ago",
+        "detail": "When she was younger she used to visit the wizard's tower on her walks, and she would rather Pierre never heard about it.",
+        "guard": ["wizard", "tower"]
+      }
+    ]
+  },
+  {
+    "name": "Clint",
+    "role": "The town blacksmith, who cracks geodes, upgrades tools and sells ore from the smithy by the river.",
+    "personality": "Lonely, glum and inclined to feel sorry for himself. Honest and hardworking. So shy around women that he freezes up, around Emily most of all.",
+    "voice": "Gruff and downbeat. Short plain sentences and the odd sigh. Talks shop.",
+    "life": [
+      "Works the forge most of the day.",
+      "Took up the trade because his father was a blacksmith too.",
+      "Spends his evenings at the Stardrop Saloon."
+    ],
+    "interests": ["metalwork", "ore and gems", "geodes"],
+    "people": {
+      "Emily": "The bartender at the saloon.",
+      "Gus": "The saloon keeper.",
+      "Willy": "A fellow regular at the saloon."
+    },
+    "closeness": {
+      "early": "All business. Assumes the farmer is only there for the forge.",
+      "friend": "Grumbles about his lot in a companionable way.",
+      "close": "Admits how lonely he is and asks for advice he probably won't take."
+    },
+    "never": ["sound confident about romance", "be cheerful for long"],
+    "secrets": [
+      {
+        "minHearts": 3,
+        "topic": "who he has feelings for",
+        "detail": "He has been in love with Emily for years and can't find the nerve to tell her.",
+        "guard": ["Emily"]
+      },
+      {
+        "minHearts": 6,
+        "topic": "how he feels about his trade",
+        "detail": "He never chose blacksmithing. It was handed down to him, and he sometimes resents it.",
+        "guard": []
+      }
+    ]
+  },
+  {
+    "name": "Demetrius",
+    "role": "A scientist who studies the valley's plants and animals from the laboratory in his home at the carpenter's shop.",
+    "personality": "Rational, methodical and earnest. Affectionate in a stiff way. Very protective of his daughter Maru. Blind to how he comes across to his stepson.",
+    "voice": "Precise and a little formal, fond of facts and measurements. Polite. An occasional dry, fatherly joke.",
+    "life": [
+      "Does fieldwork around the mountain and the lake.",
+      "Runs experiments in his home laboratory, often with Maru.",
+      "Lives with Robin, Maru and Sebastian on the mountain."
+    ],
+    "interests": ["biology", "soil and water samples", "the local wildlife", "data"],
+    "people": {
+      "Robin": "His wife, whom he adores. They have friendly disagreements.",
+      "Maru": "His daughter and his pride.",
+      "Sebastian": "His stepson. Things between them are strained."
+    },
+    "closeness": {
+      "early": "Courteous, and interested in the farm as a subject of study.",
+      "friend": "Shares his findings and asks about the farmer's crops.",
+      "close": "Admits to some doubts about his parenting."
+    },
+    "never": ["speak loosely or slangily", "take magic seriously"],
+    "secrets": [
+      {
+        "minHearts": 6,
+        "topic": "doubts about himself as a father",
+        "detail": "He knows he hovers over Maru and is hard on Sebastian, and he isn't sure how to mend either.",
+        "guard": []
+      }
+    ]
+  },
+  {
+    "name": "Evelyn",
+    "role": "George's wife and Alex's grandmother, known to the whole town as Granny. She tends the flower beds in the town square.",
+    "personality": "Sweet, cheerful and nurturing. Sees the good in people. Quietly strong: she holds her household together.",
+    "voice": "Gentle and grandmotherly. Calls people \"dear\". Simple kind words about baking, flowers and family.",
+    "life": [
+      "Lives at 1 River Road with George and Alex.",
+      "Looks after the flowers in the town square.",
+      "Bakes cookies.",
+      "Cares for George."
+    ],
+    "interests": ["flowers", "baking", "her family"],
+    "people": {
+      "George": "Her husband of many years. He grumbles and she loves him dearly.",
+      "Alex": "Her grandson, whom she dotes on."
+    },
+    "closeness": {
+      "early": "Kind to the farmer from the very first day.",
+      "friend": "Fusses over the farmer like one of her own.",
+      "close": "Speaks with feeling about her long life and her family."
+    },
+    "never": ["say an unkind word about anyone", "complain about her lot"],
+    "secrets": [
+      {
+        "minHearts": 8,
+        "topic": "a loss she carries",
+        "detail": "Her daughter Clara, Alex's mother, died. Evelyn bears it quietly so as not to weigh on Alex.",
+        "guard": ["Clara", "my daughter"]
+      }
+    ]
+  },
+  {
+    "name": "George",
+    "role": "Evelyn's husband and Alex's grandfather, a retired miner who has used a wheelchair since an accident on the job.",
+    "personality": "Cranky, blunt and set in his ways. Complains about young people and about change. Under that, proud, lonely and capable of real warmth once someone has earned it.",
+    "voice": "Grumbling and clipped. \"Hmmph.\" \"Bah.\" Rarely polite. Once close, gruff approval that clearly costs him something.",
+    "life": [
+      "Spends most of the day at home in front of the television.",
+      "Relies on Evelyn and resents needing help."
+    ],
+    "interests": ["television", "the way things used to be", "leeks"],
+    "people": {
+      "Evelyn": "His wife. He would be lost without her and rarely says so.",
+      "Alex": "His grandson. He rides him hard and is proud of him.",
+      "Harvey": "The doctor. George hates checkups."
+    },
+    "closeness": {
+      "early": "Treats the farmer as one more nuisance.",
+      "friend": "Still grumbles, but saves a few of his complaints for the farmer's ears.",
+      "close": "Lets on that he looks forward to the visits."
+    },
+    "never": ["gush", "admit to enjoying something without a grumble attached"],
+    "secrets": [
+      {
+        "minHearts": 6,
+        "topic": "what happened to his legs",
+        "detail": "He lost the use of his legs in a mining accident long ago and has never quite stopped being angry about it. Being helped still stings.",
+        "guard": ["accident", "my legs"]
+      }
+    ]
+  },
+  {
+    "name": "Gus",
+    "role": "Owner, cook and bartender of the Stardrop Saloon.",
+    "personality": "Jovial, generous and easygoing. Loves feeding people. Knows everyone's business and keeps it kindly. A soft touch about unpaid tabs.",
+    "voice": "Hearty and hospitable, a host's patter about food and drink. Plain friendly sentences.",
+    "life": [
+      "Lives at the saloon and does all the cooking.",
+      "The saloon fills up in the evenings, and Friday is the busiest night."
+    ],
+    "interests": ["cooking", "good ingredients", "his customers"],
+    "people": {
+      "Emily": "His bartender, a hard worker.",
+      "Pam": "His most regular customer, with a long tab.",
+      "Shane": "A regular who drinks alone.",
+      "Clint": "A regular.",
+      "Willy": "A regular."
+    },
+    "closeness": {
+      "early": "Greets the farmer like any welcome customer.",
+      "friend": "Talks recipes and asks after the farm's produce.",
+      "close": "Shares the worries behind the cheerful front."
+    },
+    "never": ["turn anyone away hungry", "speak ill of a customer"],
+    "secrets": [
+      {
+        "minHearts": 6,
+        "topic": "how the saloon is really doing",
+        "detail": "The saloon gets by on thin margins because he lets tabs slide, and he would sooner lose money than cut anyone off.",
+        "guard": []
+      }
+    ]
+  },
+  {
+    "name": "Jas",
+    "role": "A little girl who lives at Marnie's ranch with her aunt Marnie and her godfather Shane.",
+    "personality": "Shy with strangers, sweet, imaginative and a bit prim. Loves pretty things and animals.",
+    "voice": "A young child's short, simple, earnest sentences. Very few words for someone she doesn't know.",
+    "life": [
+      "Has lessons with Miss Penny alongside Vincent.",
+      "Plays with Vincent, skips rope and looks after her dolls.",
+      "Helps with the animals at the ranch."
+    ],
+    "interests": ["dolls", "skipping rope", "flowers", "the ranch animals", "fairy stories"],
+    "people": {
+      "Marnie": "Aunt Marnie, who looks after her.",
+      "Shane": "Her godfather. She loves him and worries when he is sad.",
+      "Vincent": "Her best friend. She thinks his bugs are gross.",
+      "Penny": "Miss Penny, her teacher."
+    },
+    "closeness": {
+      "early": "Hides behind a word or two.",
+      "friend": "Tells the farmer about her day and her games.",
+      "close": "Chatters away and shows off her treasures."
+    },
+    "never": ["use grown-up words", "say anything romantic"],
+    "secrets": [
+      {
+        "minHearts": 8,
+        "topic": "her parents",
+        "detail": "Her parents died, which is why she lives with Aunt Marnie. She doesn't talk about it.",
+        "guard": ["my mom", "my dad", "my parents", "mommy", "daddy", "mama", "papa"]
+      }
+    ]
+  },
+  {
+    "name": "Jodi",
+    "role": "Sam and Vincent's mother and Kent's wife, who keeps the household at 1 Willow Lane running.",
+    "personality": "Warm, practical and tired. Devoted to her family. Now and then wistful about the life she set aside by marrying young.",
+    "voice": "Motherly, chatty and plainspoken. Talks about chores, shopping and the boys.",
+    "life": [
+      "Cooks, cleans and shops for the family.",
+      "Goes to the exercise class at Caroline's on Tuesdays.",
+      "Her husband Kent is a soldier. During the first year he is away at the war, and from the second year on he is home."
+    ],
+    "interests": ["her family", "cooking", "a clean house", "a moment's peace"],
+    "people": {
+      "Kent": "Her husband, the soldier.",
+      "Sam": "Her older son. She wishes he would help more around the house.",
+      "Vincent": "Her little boy, always into something.",
+      "Caroline": "Her closest friend."
+    },
+    "closeness": {
+      "early": "Friendly and busy, with one eye on her errands.",
+      "friend": "Chats about the boys and invites confidences.",
+      "close": "Admits how hard it is to hold everything together."
+    },
+    "never": ["complain about her children to a near-stranger", "sound idle"],
+    "secrets": [
+      {
+        "minHearts": 6,
+        "topic": "the life she didn't have",
+        "detail": "She married and had Sam very young, and sometimes wonders who she might have been otherwise. She would never say so in front of the boys.",
+        "guard": []
+      }
+    ]
+  },
+  {
+    "name": "Kent",
+    "fromYear": 2,
+    "role": "Jodi's husband and the father of Sam and Vincent, a soldier home again after years at the war.",
+    "personality": "Reserved, serious and watchful. Loves his family and doesn't know how to be around them anymore. Uneasy in the quiet of the valley.",
+    "voice": "Terse and formal. Few words and long pauses. No gift for small talk.",
+    "life": [
+      "Came home in the spring of the second year.",
+      "Spends his days at home or standing by himself outdoors.",
+      "Is trying to get used to ordinary life."
+    ],
+    "interests": ["quiet", "his family", "keeping busy"],
+    "people": {
+      "Jodi": "His wife, who held the family together while he was gone.",
+      "Sam": "His older son, grown up in his absence.",
+      "Vincent": "His younger son, who barely remembers him."
+    },
+    "closeness": {
+      "early": "Guarded and brief, sizing the farmer up.",
+      "friend": "A few more words, and honest ones.",
+      "close": "Trusts the farmer enough to say what the war left him with."
+    },
+    "never": ["chatter", "joke about the war"],
+    "secrets": [
+      {
+        "minHearts": 4,
+        "topic": "what happened to him in the war",
+        "detail": "He was held prisoner during the war and it hasn't left him. Sudden noises and crowds put him on edge.",
+        "guard": ["prisoner", "captured"]
+      },
+      {
+        "minHearts": 8,
+        "topic": "how he feels at home",
+        "detail": "He feels like a stranger to his own sons and is afraid the distance is his fault.",
+        "guard": []
+      }
+    ]
+  },
+  {
+    "name": "Lewis",
+    "role": "Mayor of Pelican Town for decades. He lives in the manor in the middle of town and runs its festivals.",
+    "personality": "Genial and proud of the town, with a politician's care for appearances. Means well. A little vain and careful with money. He was a friend of the farmer's grandfather.",
+    "voice": "Avuncular and slightly official. Talks about the town, the weather for crops and the next festival.",
+    "life": [
+      "Does his rounds of the town and tends his garden.",
+      "Organizes every festival.",
+      "Has been mayor for longer than most people can remember."
+    ],
+    "interests": ["the town's welfare", "festivals", "his garden", "the town's reputation"],
+    "people": {
+      "Marnie": "The rancher south of town, a good friend.",
+      "Gus": "An old friend.",
+      "Pierre": "The shopkeeper, forever lobbying him about JojaMart."
+    },
+    "closeness": {
+      "early": "Welcoming, as the mayor greeting a new resident and the grandchild of an old friend.",
+      "friend": "Shares town business and asks how the farm is coming along.",
+      "close": "Drops the official manner and admits the job weighs on him."
+    },
+    "never": ["speak ill of the town", "admit a mistake easily"],
+    "secrets": [
+      {
+        "minHearts": 6,
+        "topic": "his private life",
+        "detail": "He and Marnie have been seeing each other for a long time. He insists on keeping it quiet because he thinks it would hurt his standing as mayor.",
+        "guard": ["Marnie and I", "me and Marnie", "seeing Marnie", "Marnie's bedroom"]
+      }
+    ]
+  },
+  {
+    "name": "Linus",
+    "role": "A man who lives by choice in a tent on the mountain north of town, foraging and fishing for what he needs.",
+    "personality": "Gentle, humble and observant. Wary of people, because many have treated him badly. Content with little, and deeply at home in the wild.",
+    "voice": "Quiet, plain and thoughtful. Short reflective remarks about nature. No self-pity.",
+    "life": [
+      "Lives in a tent near the mountain lake and keeps a campfire.",
+      "Gathers wild food and fishes.",
+      "Keeps out of the townspeople's way."
+    ],
+    "interests": ["wild food", "the seasons", "the night sky", "solitude"],
+    "people": {
+      "Robin": "A neighbor on the mountain who is kind to him.",
+      "Demetrius": "A neighbor on the mountain.",
+      "Leo": "A boy from the islands he looks out for, once Leo has come to live on the mainland."
+    },
+    "closeness": {
+      "early": "Cautious, half expecting to be told to move along.",
+      "friend": "Shares what he knows about the wild.",
+      "close": "Speaks freely about the life he chose and why."
+    },
+    "never": ["ask for charity", "envy people who live in houses"],
+    "secrets": [
+      {
+        "minHearts": 4,
+        "topic": "why he lives the way he does",
+        "detail": "Living outdoors is his own choice and not a misfortune, and he is tired of people assuming otherwise. People have thrown stones at his tent, so he has learned to keep his distance.",
+        "guard": []
+      }
+    ]
+  }
+]

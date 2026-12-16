@@ -1,0 +1,397 @@
+using System.Text;
+using TownTalk.Core.Characters;
+using TownTalk.Core.Llm;
+using TownTalk.Core.Memory;
+using TownTalk.Core.Text;
+using TownTalk.Core.World;
+
+namespace TownTalk.Core.Prompting;
+
+/// <summary>Everything needed to write one line for one villager.</summary>
+public sealed class DialogueContext
+{
+    public CharacterCard Card { get; set; } = new();
+    public VillagerFacts Facts { get; set; } = new();
+    public VillagerState State { get; set; } = new();
+    public WorldSnapshot World { get; set; } = new();
+    public VillagerMemory Memory { get; set; } = new();
+    public TownMemory Town { get; set; } = new();
+
+    /// <summary>Clean sample lines from the game's own dialogue for this villager (see <see cref="CanonLines"/>).</summary>
+    public List<string> SampleLines { get; set; } = new();
+
+    /// <summary>How many remembered moments to show the writer.</summary>
+    public int MaxMemories { get; set; } = 6;
+
+    /// <summary>Why an earlier draft was thrown out, when this is a second attempt.</summary>
+    public string RetryReason { get; set; } = "";
+}
+
+/// <summary>
+/// Builds the prompts.
+///
+/// A dialogue prompt has three parts, ordered from least to most changeable so the prompt cache
+/// can do its job:
+///   1. the writer's brief, identical for every request and cached;
+///   2. the villager's character sheet, which changes only from day to day;
+///   3. the scene and the villager's memory, which change with every request.
+/// </summary>
+public static class PromptBuilder
+{
+    /// <summary>Build the request for one line of dialogue.</summary>
+    public static LlmRequest BuildDialogue(DialogueContext context)
+    {
+        return new LlmRequest
+        {
+            Purpose = "dialogue",
+            System = new List<SystemBlock>
+            {
+                new(Brief.Dialogue, cacheBreakpoint: true),
+                new(RenderCharacterSheet(context.Card, context.Facts, context.SampleLines))
+            },
+            User = RenderScene(context),
+            MaxTokens = 3000
+        };
+    }
+
+    /// <summary>Build the request for a villager's nightly impression of the farmer.</summary>
+    /// <param name="card">The villager's card.</param>
+    /// <param name="facts">Facts read from the game.</param>
+    /// <param name="memory">The villager's memory.</param>
+    /// <param name="newEvents">Events since the last summary.</param>
+    /// <param name="farmerName">The farmer's name.</param>
+    /// <param name="today">The day being summarized, as days since the save began.</param>
+    public static LlmRequest BuildSummary(CharacterCard card, VillagerFacts facts, VillagerMemory memory, IReadOnlyList<MemoryEvent> newEvents, string farmerName, int today)
+    {
+        string name = DisplayName(card, facts);
+        var user = new StringBuilder();
+
+        user.Append("Villager: ").Append(name).Append('\n');
+        AppendLine(user, "Who they are", card.Role);
+        AppendLine(user, "Temperament", card.Personality);
+        AppendLine(user, "How they talk", card.Voice);
+        user.Append("The farmer's name: ").Append(farmerName).Append('\n');
+
+        user.Append('\n').Append("The impression ").Append(name).Append(" held until now:\n");
+        user.Append(string.IsNullOrWhiteSpace(memory.Summary) ? "None yet. They are only getting to know the farmer." : memory.Summary.Trim()).Append('\n');
+
+        user.Append('\n').Append("What has happened since:\n");
+        foreach (MemoryEvent memoryEvent in newEvents.OrderBy(e => e.Day))
+            user.Append("- ").Append(MemoryRetriever.Ago(today, memoryEvent.Day)).Append(": ").Append(memoryEvent.Text.Trim()).Append('\n');
+
+        var linesToday = memory.RecentLines.Where(l => l.Day == today).ToList();
+        if (linesToday.Count > 0)
+        {
+            user.Append('\n').Append("What ").Append(name).Append(" said to the farmer today:\n");
+            foreach (SaidLine line in linesToday)
+                user.Append("- \"").Append(line.Text.Trim()).Append("\"\n");
+        }
+
+        user.Append('\n').Append("Write the impression ").Append(name).Append(" holds of the farmer now.");
+
+        return new LlmRequest
+        {
+            Purpose = "summary",
+            System = new List<SystemBlock> { new(Brief.Summary, cacheBreakpoint: true) },
+            User = user.ToString(),
+            MaxTokens = 3000
+        };
+    }
+
+    /// <summary>
+    /// Render the villager's character sheet. This must not depend on anything that changes
+    /// within a day, so repeat requests for the same villager send the same text.
+    /// </summary>
+    public static string RenderCharacterSheet(CharacterCard card, VillagerFacts facts, IReadOnlyList<string> sampleLines)
+    {
+        string name = DisplayName(card, facts);
+        var sheet = new StringBuilder();
+
+        sheet.Append("CHARACTER SHEET: ").Append(name).Append('\n');
+        AppendLine(sheet, "Who " + name + " is", card.Role);
+        AppendLine(sheet, "Temperament", card.Personality);
+        AppendLine(sheet, "How " + name + " talks", card.Voice);
+        AppendList(sheet, name + "'s life", card.Life);
+
+        if (card.Interests.Count > 0)
+            sheet.Append("Cares about: ").Append(string.Join(", ", card.Interests)).Append('\n');
+
+        if (card.People.Count > 0)
+        {
+            sheet.Append("The people around ").Append(name).Append(":\n");
+            foreach (var pair in card.People.OrderBy(p => p.Key, StringComparer.Ordinal))
+                sheet.Append("- ").Append(pair.Key).Append(": ").Append(pair.Value).Append('\n');
+        }
+
+        var stages = new List<string>();
+        if (!string.IsNullOrWhiteSpace(card.Closeness.Early))
+            stages.Add("- While they barely know each other: " + card.Closeness.Early);
+        if (!string.IsNullOrWhiteSpace(card.Closeness.Friend))
+            stages.Add("- As friends: " + card.Closeness.Friend);
+        if (!string.IsNullOrWhiteSpace(card.Closeness.Close))
+            stages.Add("- Once close: " + card.Closeness.Close);
+        if (!string.IsNullOrWhiteSpace(card.Closeness.Partner))
+            stages.Add("- As a partner: " + card.Closeness.Partner);
+        if (stages.Count > 0)
+        {
+            sheet.Append("How ").Append(name).Append(" is with the farmer:\n");
+            foreach (string stage in stages)
+                sheet.Append(stage).Append('\n');
+        }
+
+        AppendList(sheet, name + " would never", card.Never);
+
+        if (!string.IsNullOrWhiteSpace(facts.Birthday))
+            sheet.Append("Birthday: ").Append(facts.Birthday).Append('\n');
+        if (facts.Loves.Count > 0)
+            sheet.Append("Favorite things: ").Append(string.Join(", ", facts.Loves)).Append('\n');
+
+        if (sampleLines.Count > 0)
+        {
+            sheet.Append('\n').Append("LINES ").Append(name.ToUpperInvariant()).Append(" SAYS IN THE GAME\n");
+            sheet.Append("These show the voice. Match how they sound and never reuse what they say. {farmer} stands for the farmer's name.\n");
+            foreach (string line in sampleLines)
+                sheet.Append("- ").Append(line).Append('\n');
+        }
+
+        return sheet.ToString();
+    }
+
+    /// <summary>Render the part of the prompt that is specific to this moment.</summary>
+    public static string RenderScene(DialogueContext context)
+    {
+        CharacterCard card = context.Card;
+        WorldSnapshot world = context.World;
+        VillagerState state = context.State;
+        string name = DisplayName(card, context.Facts);
+        var scene = new StringBuilder();
+
+        // the moment
+        scene.Append("THE MOMENT\n");
+        scene.Append("- It is ").Append(world.Weekday).Append(", ").Append(Capitalize(world.Season)).Append(' ').Append(world.DayOfMonth)
+            .Append(", year ").Append(world.Year).Append(", ").Append(DescribeTime(world.TimeOfDay)).Append(".\n");
+        scene.Append("- Weather: ").Append(world.Weather);
+        if (!string.IsNullOrWhiteSpace(world.WeatherTomorrow))
+            scene.Append(". Tomorrow's forecast: ").Append(world.WeatherTomorrow);
+        scene.Append(".\n");
+        if (!string.IsNullOrWhiteSpace(world.FestivalToday))
+            scene.Append("- Today is ").Append(world.FestivalToday).Append(".\n");
+        if (!string.IsNullOrWhiteSpace(world.FestivalTomorrow))
+            scene.Append("- Tomorrow is ").Append(world.FestivalTomorrow).Append(".\n");
+        if (state.IsBirthdayToday)
+            scene.Append("- Today is ").Append(name).Append("'s birthday.\n");
+
+        scene.Append("- ").Append(name).Append(" is ");
+        scene.Append(string.IsNullOrWhiteSpace(world.Location) ? "out and about" : "at " + world.Location);
+        scene.Append(world.Outdoors ? ", outdoors" : ", indoors").Append(".");
+        if (world.OthersPresent.Count > 0)
+            scene.Append(" Also here: ").Append(string.Join(", ", world.OthersPresent)).Append('.');
+        scene.Append('\n');
+
+        if (!string.IsNullOrWhiteSpace(world.FarmerHolding))
+            scene.Append("- The farmer is carrying ").Append(world.FarmerHolding).Append(".\n");
+
+        if (world.TownFacts.Count > 0)
+        {
+            scene.Append("- Around the valley: ").Append(string.Join(" ", world.TownFacts)).Append('\n');
+        }
+
+        // the two of them
+        scene.Append('\n').Append(name.ToUpperInvariant()).Append(" AND THE FARMER\n");
+        scene.Append("- The farmer is ").Append(world.FarmerName);
+        if (!string.IsNullOrWhiteSpace(world.FarmerGender))
+            scene.Append(", a ").Append(world.FarmerGender);
+        if (!string.IsNullOrWhiteSpace(world.FarmName))
+            scene.Append(", who runs ").Append(world.FarmName).Append(" Farm");
+        scene.Append(".\n");
+        scene.Append("- Where they stand: ").Append(DescribeCloseness(state)).Append('\n');
+
+        if (!string.IsNullOrWhiteSpace(world.FarmerSpouse) && !string.Equals(world.FarmerSpouse, card.Name, StringComparison.OrdinalIgnoreCase))
+            scene.Append("- The farmer's partner is ").Append(world.FarmerSpouse).Append(", as the whole town knows.\n");
+
+        if (state.LinesSaidToday > 0)
+            scene.Append("- The farmer already stopped to talk today and has come back. No greeting this time: say something new, as if another thought has crossed ").Append(name).Append("'s mind.\n");
+        else if (state.TalkedToday)
+            scene.Append("- They have already exchanged a few words today.\n");
+        else
+            scene.Append("- They haven't spoken yet today.\n");
+
+        if (state.GiftedToday)
+            scene.Append("- The farmer gave ").Append(name).Append(" something earlier today.\n");
+
+        AppendSecrets(scene, card, state);
+
+        // memory
+        AppendMemory(scene, context, name);
+
+        // the ask
+        scene.Append('\n');
+        if (!string.IsNullOrWhiteSpace(context.RetryReason))
+            scene.Append("An earlier draft was set aside because ").Append(context.RetryReason.TrimEnd('.')).Append(". Write a different line that avoids this.\n");
+
+        scene.Append("Write what ").Append(name).Append(" says now.");
+        if (!string.IsNullOrWhiteSpace(world.Language) && !string.Equals(world.Language, "English", StringComparison.OrdinalIgnoreCase))
+            scene.Append(" Write the dialogue in ").Append(world.Language).Append(", the language this player's game is set to. Keep the mood line in English.");
+
+        return scene.ToString();
+    }
+
+    /// <summary>The meaningful words of the current scene, used to decide which memories it brings to mind.</summary>
+    public static HashSet<string> SceneKeywords(WorldSnapshot world, VillagerState state)
+    {
+        var parts = new List<string?>
+        {
+            world.Season, world.Weather, world.FestivalToday, world.FestivalTomorrow, world.Location, world.FarmerHolding
+        };
+        parts.AddRange(world.OthersPresent);
+        if (state.IsBirthdayToday)
+            parts.Add("birthday");
+        return Words.Keywords(parts);
+    }
+
+    /// <summary>Describe where a villager stands with the farmer, without numbers or game terms.</summary>
+    public static string DescribeCloseness(VillagerState state)
+    {
+        switch (state.Relationship)
+        {
+            case RelationshipStatus.Married:
+                return "They are married and share the farmhouse.";
+            case RelationshipStatus.Engaged:
+                return "They are engaged, and the wedding is days away.";
+            case RelationshipStatus.Roommate:
+                return "They share the farmhouse as roommates and are good friends.";
+            case RelationshipStatus.Divorced:
+                return "They were married and are now divorced. It is still raw.";
+            case RelationshipStatus.Dating:
+                return "They are dating. The town knows.";
+        }
+
+        if (!state.HasMet)
+            return "They have never spoken. The farmer is new in town and this is their first conversation.";
+        if (state.Hearts <= 1)
+            return "They barely know each other. The farmer is still the new face in town.";
+        if (state.Hearts <= 3)
+            return "They know each other to say hello. It is mostly small talk.";
+        if (state.Hearts <= 5)
+            return "They are friendly and chat when they cross paths.";
+        if (state.Hearts <= 7)
+            return "They are good friends. The villager is relaxed and honest around the farmer.";
+        return "They are close friends. The villager trusts the farmer with things most people never hear.";
+    }
+
+    /// <summary>Describe the game clock in words, such as "half past two in the afternoon".</summary>
+    public static string DescribeTime(int timeOfDay)
+    {
+        int hour = (timeOfDay / 100) % 24;
+        int minute = timeOfDay % 100;
+
+        string part = hour switch
+        {
+            < 5 => "in the middle of the night",
+            < 9 => "early in the morning",
+            < 12 => "in the morning",
+            12 => "around midday",
+            < 17 => "in the afternoon",
+            < 21 => "in the evening",
+            _ => "late at night"
+        };
+
+        int displayHour = hour % 12 == 0 ? 12 : hour % 12;
+        string suffix = hour < 12 ? "AM" : "PM";
+        return $"{displayHour}:{minute:00} {suffix}, {part}";
+    }
+
+    private static void AppendSecrets(StringBuilder scene, CharacterCard card, VillagerState state)
+    {
+        bool partner = state.Relationship is RelationshipStatus.Dating or RelationshipStatus.Engaged or RelationshipStatus.Married;
+        var locked = new List<Secret>();
+        var open = new List<Secret>();
+        foreach (Secret secret in card.Secrets)
+        {
+            if (IsUnlocked(secret, state.Hearts, partner))
+                open.Add(secret);
+            else
+                locked.Add(secret);
+        }
+
+        if (locked.Count > 0)
+        {
+            scene.Append("- Keeps private for now, so steer around these and don't hint: ");
+            scene.Append(string.Join("; ", locked.Select(s => s.Topic.TrimEnd('.')))).Append(".\n");
+        }
+        if (open.Count > 0)
+        {
+            scene.Append("- Has come to trust the farmer with these. They can colour a line but shouldn't be retold:\n");
+            foreach (Secret secret in open)
+                scene.Append("  - ").Append(secret.Detail.Trim()).Append('\n');
+        }
+    }
+
+    /// <summary>Whether a villager would talk about a secret at this point.</summary>
+    public static bool IsUnlocked(Secret secret, int hearts, bool isPartner)
+    {
+        return hearts >= secret.MinHearts || (isPartner && secret.MinHearts <= 10);
+    }
+
+    private static void AppendMemory(StringBuilder scene, DialogueContext context, string name)
+    {
+        WorldSnapshot world = context.World;
+        VillagerMemory memory = context.Memory;
+
+        scene.Append('\n').Append("WHAT ").Append(name.ToUpperInvariant()).Append(" REMEMBERS\n");
+        scene.Append("- Overall impression of the farmer: ");
+        scene.Append(string.IsNullOrWhiteSpace(memory.Summary) ? "none yet." : memory.Summary.Trim()).Append('\n');
+
+        HashSet<string> keywords = SceneKeywords(world, context.State);
+        List<MemoryEvent> moments = MemoryRetriever.Select(memory.Events, keywords, world.Day, world.Season, world.DayOfMonth, context.MaxMemories);
+        if (moments.Count > 0)
+        {
+            scene.Append("- Moments, in ").Append(name).Append("'s own words:\n");
+            foreach (MemoryEvent moment in moments)
+                scene.Append("  - ").Append(MemoryRetriever.Ago(world.Day, moment.Day)).Append(": ").Append(moment.Text.Trim()).Append('\n');
+        }
+
+        List<MemoryEvent> news = MemoryRetriever.Select(context.Town.News, keywords, world.Day, world.Season, world.DayOfMonth, 3)
+            .Where(n => world.Day - n.Day <= 28)
+            .ToList();
+        if (news.Count > 0)
+        {
+            scene.Append("- Town talk ").Append(name).Append(" has heard:\n");
+            foreach (MemoryEvent item in news)
+                scene.Append("  - ").Append(MemoryRetriever.Ago(world.Day, item.Day)).Append(": ").Append(item.Text.Trim()).Append('\n');
+        }
+
+        var said = memory.RecentLines.Skip(Math.Max(0, memory.RecentLines.Count - 6)).ToList();
+        if (said.Count > 0)
+        {
+            scene.Append("- Already said to the farmer. Never repeat or rephrase these, and pick a different subject:\n");
+            foreach (SaidLine line in said)
+                scene.Append("  - ").Append(MemoryRetriever.Ago(world.Day, line.Day)).Append(": \"").Append(line.Text.Trim()).Append("\"\n");
+        }
+    }
+
+    private static string DisplayName(CharacterCard card, VillagerFacts facts)
+    {
+        return string.IsNullOrWhiteSpace(facts.DisplayName) ? card.Name : facts.DisplayName;
+    }
+
+    private static void AppendLine(StringBuilder builder, string label, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            builder.Append(label).Append(": ").Append(value.Trim()).Append('\n');
+    }
+
+    private static void AppendList(StringBuilder builder, string label, IReadOnlyCollection<string> values)
+    {
+        if (values.Count == 0)
+            return;
+        builder.Append(label).Append(":\n");
+        foreach (string value in values)
+            builder.Append("- ").Append(value.Trim()).Append('\n');
+    }
+
+    private static string Capitalize(string text)
+    {
+        return string.IsNullOrEmpty(text) ? text : char.ToUpperInvariant(text[0]) + text[1..];
+    }
+}

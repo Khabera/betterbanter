@@ -1,0 +1,348 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using StardewModdingAPI;
+using StardewModdingAPI.Events;
+using StardewValley;
+using TownTalk.Core.Characters;
+using TownTalk.Core.Guardrails;
+using TownTalk.Core.Llm;
+using TownTalk.Core.Memory;
+using TownTalk.Framework;
+
+namespace TownTalk;
+
+/// <summary>
+/// The mod's entry point. It owns the pieces and connects them to the game's events:
+///
+///   the event watcher turns what happens in the game into villagers' memories;
+///   the dialogue director prepares new lines for nearby villagers and hands them to the game;
+///   the nightly summarizer folds each day into what a villager thinks of the farmer;
+///   the memory store keeps it all in step with the save file.
+///
+/// The game only saves overnight, so memories are only written when the game saves. Quitting
+/// without sleeping loses the day in both places.
+/// </summary>
+public sealed class ModEntry : Mod
+{
+    /// <summary>How many errors in the per-tick work are tolerated before the mod stands down for the session.</summary>
+    private const int MaxTickErrors = 5;
+
+    private ModConfig config = new();
+    private CardLibrary cards = new();
+    private readonly MemoryStore store = new();
+    private readonly UsageTracker usage = new();
+    private readonly GameStateReader reader = new();
+    private readonly ConcurrentQueue<Action> mainThreadWork = new();
+
+    private ClaudeClient client = null!;
+    private EventWatcher watcher = null!;
+    private DialogueDirector director = null!;
+    private NightlySummarizer summarizer = null!;
+
+    /// <summary>Whether a save is loaded that the mod is working with.</summary>
+    private bool active;
+
+    /// <summary>Where the loaded save's memory files live.</summary>
+    private string memoryFolder = "";
+
+    /// <summary>The day that is ending or has most recently ended, as days since the save began.</summary>
+    private int endingDay = -1;
+
+    /// <summary>The last day the game has written to the save file.</summary>
+    private int lastSavedDay = -1;
+
+    private int tickErrors;
+
+    /// <inheritdoc />
+    public override void Entry(IModHelper helper)
+    {
+        this.config = helper.ReadConfig<ModConfig>();
+
+        string cardFolder = Path.Combine(helper.DirectoryPath, "assets", "cards");
+        this.cards = CardLibrary.LoadFolder(cardFolder, message => this.Monitor.Log(message, LogLevel.Warn));
+
+        this.client = new ClaudeClient(new ClaudeOptions
+        {
+            ApiKey = this.config.ApiKey,
+            Model = this.config.Model,
+            SummaryModel = this.config.SummaryModel,
+            Effort = this.config.Effort,
+            UseRefusalFallback = this.config.UseRefusalFallback,
+            TimeoutSeconds = Math.Clamp(this.config.RequestTimeoutSeconds, 5, 120)
+        });
+
+        var filter = new OutputFilter(this.LoadLoreRules(Path.Combine(helper.DirectoryPath, "assets", "lore.json")));
+
+        this.director = new DialogueDirector(this.config, this.Monitor, this.client, this.usage, this.store, this.cards, this.reader, filter, this.mainThreadWork.Enqueue);
+        this.watcher = new EventWatcher(this.store, this.Monitor, this.director.IsTracked);
+        this.summarizer = new NightlySummarizer(this.config, this.Monitor, this.client, this.usage, this.store, this.cards, this.reader, this.mainThreadWork.Enqueue, this.SaveVillagerAfterSummary);
+
+        helper.Events.GameLoop.GameLaunched += this.OnGameLaunched;
+        helper.Events.GameLoop.SaveLoaded += this.OnSaveLoaded;
+        helper.Events.GameLoop.DayStarted += this.OnDayStarted;
+        helper.Events.GameLoop.DayEnding += this.OnDayEnding;
+        helper.Events.GameLoop.Saved += this.OnSaved;
+        helper.Events.GameLoop.ReturnedToTitle += this.OnReturnedToTitle;
+        helper.Events.GameLoop.UpdateTicked += this.OnUpdateTicked;
+        helper.Events.GameLoop.TimeChanged += this.OnTimeChanged;
+        helper.Events.Player.Warped += this.OnWarped;
+
+        helper.ConsoleCommands.Add("towntalk_status", "Shows what TownTalk is doing, how many requests it has made, and roughly what they cost.", this.OnStatusCommand);
+        helper.ConsoleCommands.Add("towntalk_prompt", "Prints the full prompt TownTalk would send for a villager right now, without sending it.\n\nUsage: towntalk_prompt <villager>", this.OnPromptCommand);
+        helper.ConsoleCommands.Add("towntalk_test", "Asks Claude for a line from a villager and prints the reply here, without showing it in the game. Costs one request.\n\nUsage: towntalk_test <villager>", this.OnTestCommand);
+        helper.ConsoleCommands.Add("towntalk_forget", "Wipes what a villager remembers about the farmer. Takes effect in the save the next time the game saves.\n\nUsage: towntalk_forget <villager>", this.OnForgetCommand);
+    }
+
+    private void OnGameLaunched(object? sender, GameLaunchedEventArgs e)
+    {
+        this.Monitor.Log($"Loaded personality cards for {this.cards.Count} villagers.", LogLevel.Info);
+
+        if (!this.config.Enabled)
+            this.Monitor.Log("TownTalk is turned off in config.json.", LogLevel.Info);
+        else if (!this.client.IsConfigured)
+            this.Monitor.Log("No Claude API key is set, so villagers will keep the game's own lines. Put your key in this mod's config.json (ApiKey) or in the ANTHROPIC_API_KEY environment variable, then restart the game.", LogLevel.Warn);
+    }
+
+    private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
+    {
+        this.active = false;
+        this.tickErrors = 0;
+
+        if (!Context.IsMainPlayer)
+        {
+            this.Monitor.Log("TownTalk only runs for the player hosting the farm, so it is standing by in this session.", LogLevel.Info);
+            return;
+        }
+
+        string? saveName = Constants.SaveFolderName;
+        if (string.IsNullOrWhiteSpace(saveName))
+        {
+            this.Monitor.Log("Couldn't tell which save is loaded, so TownTalk is standing by in this session.", LogLevel.Warn);
+            return;
+        }
+
+        int today = Game1.Date.TotalDays;
+        this.memoryFolder = Path.Combine(this.Helper.DirectoryPath, "memories", saveName);
+        this.store.Load(this.memoryFolder, today, message => this.Monitor.Log(message, LogLevel.Warn));
+        this.lastSavedDay = today - 1;
+        this.endingDay = -1;
+
+        this.reader.Reset();
+        this.director.Reset();
+        this.summarizer.Reset();
+        this.watcher.OnSaveLoaded();
+        this.active = true;
+    }
+
+    private void OnDayStarted(object? sender, DayStartedEventArgs e)
+    {
+        if (!this.active)
+            return;
+
+        this.Guard(() =>
+        {
+            this.director.OnDayStarted();
+            this.watcher.OnDayStarted();
+            this.director.Consider();
+        });
+    }
+
+    private void OnDayEnding(object? sender, DayEndingEventArgs e)
+    {
+        if (!this.active)
+            return;
+
+        // The game moves the calendar on before it writes the save, so note which day is ending
+        // now; that is the day the memory files will be written through.
+        this.endingDay = Game1.Date.TotalDays;
+        this.Guard(() =>
+        {
+            this.director.OnDayEnding();
+            this.summarizer.Start(this.endingDay);
+        });
+        this.Monitor.Log(this.usage.Describe(), LogLevel.Trace);
+    }
+
+    private void OnSaved(object? sender, SavedEventArgs e)
+    {
+        if (!this.active || this.endingDay < 0)
+            return;
+
+        try
+        {
+            this.store.Save(this.memoryFolder, this.endingDay);
+            this.lastSavedDay = this.endingDay;
+        }
+        catch (Exception ex)
+        {
+            this.Monitor.Log($"Couldn't write villagers' memories to '{this.memoryFolder}': {ex.Message}", LogLevel.Error);
+        }
+    }
+
+    private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
+    {
+        this.active = false;
+        this.endingDay = -1;
+        this.lastSavedDay = -1;
+        this.memoryFolder = "";
+
+        this.director.Reset();
+        this.summarizer.Reset();
+        this.watcher.Reset();
+        this.reader.Reset();
+        this.store.Clear();
+    }
+
+    private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
+    {
+        // replies from the API come back on other threads and are handled here, on the game's own
+        while (this.mainThreadWork.TryDequeue(out Action? work))
+            this.Guard(work);
+
+        if (!this.active || !Context.IsWorldReady)
+            return;
+
+        this.Guard(() =>
+        {
+            this.watcher.Tick(e.Ticks);
+            this.director.Tick(e.Ticks);
+        });
+    }
+
+    private void OnTimeChanged(object? sender, TimeChangedEventArgs e)
+    {
+        if (this.active)
+            this.Guard(this.director.Consider);
+    }
+
+    private void OnWarped(object? sender, WarpedEventArgs e)
+    {
+        if (this.active && e.IsLocalPlayer)
+            this.Guard(this.director.Consider);
+    }
+
+    /// <summary>
+    /// A villager's impression can arrive after the night's save has been written. It only
+    /// describes days the save already holds, so it is safe to write straight away.
+    /// </summary>
+    private void SaveVillagerAfterSummary(string name)
+    {
+        if (!this.active || this.lastSavedDay < this.endingDay || this.memoryFolder.Length == 0)
+            return; // tonight's save hasn't been written yet, and will carry it
+
+        try
+        {
+            this.store.SaveVillager(this.memoryFolder, name, this.lastSavedDay);
+        }
+        catch (Exception ex)
+        {
+            this.Monitor.Log($"Couldn't write {name}'s memory file: {ex.Message}", LogLevel.Warn);
+        }
+    }
+
+    /// <summary>
+    /// Run a piece of the mod's work so that a fault in it can never take the game down with
+    /// it. After a few faults the mod stands down and villagers use the game's own lines.
+    /// </summary>
+    private void Guard(Action work)
+    {
+        try
+        {
+            work();
+        }
+        catch (Exception ex)
+        {
+            this.tickErrors++;
+            this.Monitor.Log($"TownTalk hit a problem and skipped a step: {ex}", this.tickErrors == 1 ? LogLevel.Error : LogLevel.Trace);
+            if (this.tickErrors >= MaxTickErrors && this.active)
+            {
+                this.active = false;
+                this.Monitor.Log("TownTalk has run into repeated problems and is standing down until the game is restarted. Villagers will use the game's own lines. Please share the SMAPI log so this can be fixed.", LogLevel.Error);
+            }
+        }
+    }
+
+    /// <summary>Read the optional word lists that override the built-in guardrails.</summary>
+    private LoreRules? LoadLoreRules(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+
+        try
+        {
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                ReadCommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            };
+            return JsonSerializer.Deserialize<LoreRules>(File.ReadAllText(path), options);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            this.Monitor.Log($"Couldn't read assets/lore.json, so the built-in guardrail word lists are in use: {ex.Message}", LogLevel.Warn);
+            return null;
+        }
+    }
+
+    private void OnStatusCommand(string command, string[] args)
+    {
+        this.Monitor.Log($"{this.cards.Count} personality cards loaded. Dialogue model: {this.config.Model}. Summary model: {this.config.SummaryModel}.", LogLevel.Info);
+        this.Monitor.Log(this.director.Describe(), LogLevel.Info);
+        this.Monitor.Log(this.usage.Describe(), LogLevel.Info);
+        if (this.active)
+            this.Monitor.Log($"Memories for this save are kept in: {this.memoryFolder}", LogLevel.Info);
+    }
+
+    private void OnPromptCommand(string command, string[] args)
+    {
+        NPC? npc = this.FindVillager(args);
+        if (npc != null)
+            this.Monitor.Log("\n" + this.director.PreviewPrompt(npc), LogLevel.Info);
+    }
+
+    private void OnTestCommand(string command, string[] args)
+    {
+        NPC? npc = this.FindVillager(args);
+        if (npc != null)
+            this.director.RunTest(npc);
+    }
+
+    private void OnForgetCommand(string command, string[] args)
+    {
+        NPC? npc = this.FindVillager(args);
+        if (npc == null)
+            return;
+
+        this.store.Forget(npc.Name);
+        this.Monitor.Log($"{npc.displayName} no longer remembers anything about the farmer. Their memory file is rewritten the next time the game saves.", LogLevel.Info);
+    }
+
+    /// <summary>Find the villager named in a console command, explaining in the console if that isn't possible.</summary>
+    private NPC? FindVillager(string[] args)
+    {
+        if (!this.active || !Context.IsWorldReady)
+        {
+            this.Monitor.Log("Load a save first.", LogLevel.Info);
+            return null;
+        }
+        if (args.Length == 0 || string.IsNullOrWhiteSpace(args[0]))
+        {
+            this.Monitor.Log("Name a villager, for example: Abigail", LogLevel.Info);
+            return null;
+        }
+
+        string wanted = string.Join(" ", args).Trim();
+        NPC? npc = Game1.getCharacterFromName(wanted);
+        if (npc == null)
+        {
+            string? match = this.cards.Names.FirstOrDefault(name => name.Equals(wanted, StringComparison.OrdinalIgnoreCase));
+            if (match != null)
+                npc = Game1.getCharacterFromName(match);
+        }
+
+        if (npc == null)
+            this.Monitor.Log($"There is no villager called '{wanted}' in this save right now.", LogLevel.Info);
+        return npc;
+    }
+}
