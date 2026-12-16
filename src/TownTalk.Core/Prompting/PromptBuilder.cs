@@ -461,7 +461,7 @@ public static class PromptBuilder
             notable.Add("Today is " + name + "'s birthday.");
         if (!string.IsNullOrWhiteSpace(world.FestivalToday))
             notable.Add("Today is " + world.FestivalToday + ".");
-        if (!string.IsNullOrWhiteSpace(world.FestivalTomorrow))
+        if (!string.IsNullOrWhiteSpace(world.FestivalTomorrow) && !string.Equals(world.FestivalTomorrow, world.FestivalToday, StringComparison.OrdinalIgnoreCase))
             notable.Add("Tomorrow is " + world.FestivalTomorrow + ".");
         if (context.State.GiftedToday)
             notable.Add("The farmer gave " + name + " something earlier today.");

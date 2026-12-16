@@ -253,10 +253,10 @@ async Task<int> PreviewPlan()
     // the festivals of an unmodded game, which the mod reads from the game itself
     var festivals = new Dictionary<string, (int Day, string What)[]>
     {
-        ["spring"] = new[] { (13, "the Egg Festival"), (24, "the Flower Dance") },
-        ["summer"] = new[] { (11, "the Luau"), (28, "the Dance of the Moonlight Jellies") },
+        ["spring"] = new[] { (13, "the Egg Festival"), (15, "the Desert Festival (through day 17)"), (24, "the Flower Dance") },
+        ["summer"] = new[] { (11, "the Luau"), (20, "the Trout Derby (through day 21)"), (28, "the Dance of the Moonlight Jellies") },
         ["fall"] = new[] { (16, "the Stardew Valley Fair"), (27, "Spirit's Eve") },
-        ["winter"] = new[] { (8, "the Festival of Ice"), (15, "the Night Market (through day 17)"), (25, "the Feast of the Winter Star") }
+        ["winter"] = new[] { (8, "the Festival of Ice"), (12, "SquidFest (through day 13)"), (15, "the Night Market (through day 17)"), (25, "the Feast of the Winter Star") }
     };
 
     var planContext = new PlanContext

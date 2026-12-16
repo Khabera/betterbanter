@@ -330,7 +330,7 @@ internal sealed partial class DialogueDirector
         }
 
         // a line the game or another mod wrote for this item, or for this kind of item, stays
-        if (GameStateReader.HasLineFor(sheet, GameStateReader.GiftKeyPrefix(birthday), held))
+        if (GameStateReader.HasLineFor(sheet, GameStateReader.GiftKeyPrefix(birthday), held, gift.Taste))
             return;
 
         // the second limit: a reaction written earlier this season is said again
