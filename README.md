@@ -115,7 +115,7 @@ To try changes without starting the game, `dotnet run --project tools/PromptPrev
 
 ## What has been checked and what hasn't
 
-The core library, which holds memory, retrieval, the prompt, the filter, the season's plan and its rules, and the API client, has no dependency on the game. It compiles cleanly and is covered by 351 unit tests, which run with `dotnet test tests/TownTalk.Core.Tests` and don't need the game installed.
+The core library, which holds memory, retrieval, the prompt, the filter, the season's plan and its rules, and the API client, has no dependency on the game. It compiles cleanly and is covered by 362 unit tests, which run with `dotnet test tests/TownTalk.Core.Tests` and don't need the game installed.
 
 The mod layer, which reads the game's state and places lines into dialogue, was written without access to a copy of the game. It has been type-checked against the decompiled source of Stardew Valley 1.6.15, the current release, and the source of SMAPI 4.5.2 with no errors, and its behaviour follows a close reading of the game's dialogue code, but it has not yet been compiled by the real mod build or run in the game. No request has been sent to the live API from this code either, so the first `towntalk_test` is the first real one. Expect the first play session to turn up things to adjust.
 
