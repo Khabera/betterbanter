@@ -1,0 +1,278 @@
+[
+  {
+    "name": "Everyone",
+    "topics": [
+      "the Junimos and anything magical about the Community Center",
+      "what becomes of the Community Center and of JojaMart",
+      "the bus, the bridges, the quarry, the island and anything else the farmer repairs or opens up",
+      "who anyone dates or marries, the farmer included",
+      "Mr. Qi and the farmer's grandfather"
+    ],
+    "guard": ["Junimo", "Junimos", "Mr. Qi", "golden scroll"]
+  },
+  {
+    "name": "Abigail",
+    "topics": [
+      "her sword practice and her wish to go adventuring in the mines",
+      "her flute and where she plays it",
+      "her attempts to reach spirits",
+      "who her father is"
+    ],
+    "guard": ["spirit board", "real father"]
+  },
+  {
+    "name": "Emily",
+    "topics": [
+      "the injured bird she takes in and nurses",
+      "the dance she has been working on",
+      "the clothing therapy she arranges for people in town",
+      "Clint's feelings for her and whether she notices"
+    ],
+    "guard": ["clothing therapy"]
+  },
+  {
+    "name": "Haley",
+    "topics": [
+      "the bracelet her great-grandmother left her",
+      "how her photography grows, and her darkroom"
+    ],
+    "guard": ["bracelet"]
+  },
+  {
+    "name": "Leah",
+    "topics": [
+      "whether and how she shows or sells her sculptures, in town or anywhere else",
+      "her former partner in the city",
+      "any finished piece she gives away"
+    ],
+    "guard": ["art show", "exhibition", "website", "her ex", "Kel"]
+  },
+  {
+    "name": "Maru",
+    "topics": [
+      "her father's watchfulness over who she spends time with",
+      "mishaps at the clinic"
+    ],
+    "guard": ["robot", "MarILDA"]
+  },
+  {
+    "name": "Penny",
+    "topics": [
+      "Pam's drinking",
+      "whether she and Pam ever leave the trailer",
+      "her wish for a family of her own",
+      "outings she takes Jas and Vincent on"
+    ],
+    "guard": ["field trip"]
+  },
+  {
+    "name": "Alex",
+    "topics": [
+      "whether he ever makes it as a professional gridball player"
+    ],
+    "guard": ["music box"]
+  },
+  {
+    "name": "Elliott",
+    "topics": [
+      "his novel: what it is about, how it is going, and whether it is finished",
+      "any reading he gives from it"
+    ],
+    "guard": ["book reading", "finished his novel", "finished the novel", "publisher"]
+  },
+  {
+    "name": "Harvey",
+    "topics": [
+      "the dream of flying he gave up, and his fear of heights",
+      "his attempts to get fit"
+    ],
+    "guard": ["hot air balloon", "balloon ride"]
+  },
+  {
+    "name": "Sam",
+    "topics": [
+      "the band with Sebastian and Abigail: what kind of music it settles on, and any show it plays",
+      "his father's time away and his coming home"
+    ],
+    "guard": ["gig", "concert"]
+  },
+  {
+    "name": "Sebastian",
+    "topics": [
+      "his wish to leave for the city and whether he ever does",
+      "how he gets on with Demetrius",
+      "the band's shows"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Shane",
+    "topics": [
+      "his drinking and any recovery",
+      "the chickens he raises, and anything unusual about them",
+      "whether he keeps his job at JojaMart"
+    ],
+    "guard": ["sober", "sobriety", "quit drinking", "stopped drinking", "given up drinking", "blue chicken", "blue chickens"]
+  },
+  {
+    "name": "Caroline",
+    "topics": [
+      "what Pierre suspects about that time",
+      "who Abigail's father is"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Clint",
+    "topics": [
+      "his feelings for Emily, and whether he ever acts on them or gets over them"
+    ],
+    "guard": ["feelings for Emily", "ask Emily out", "asking Emily out"]
+  },
+  {
+    "name": "Demetrius",
+    "topics": [
+      "his watchfulness over Maru",
+      "how he and Sebastian get on"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Evelyn",
+    "topics": [
+      "the daughter she lost"
+    ],
+    "guard": []
+  },
+  {
+    "name": "George",
+    "topics": [],
+    "guard": ["mining accident"]
+  },
+  {
+    "name": "Gus",
+    "topics": [
+      "what Pam owes at the saloon"
+    ],
+    "guard": ["Pam's tab", "unpaid tab"]
+  },
+  {
+    "name": "Jas",
+    "topics": [
+      "how Shane is doing, as she sees it"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Jodi",
+    "topics": [
+      "Kent's time away at the war and his coming home"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Kent",
+    "topics": [],
+    "guard": ["prisoner of war"]
+  },
+  {
+    "name": "Lewis",
+    "topics": [
+      "whatever there is between him and Marnie",
+      "things of his that go missing",
+      "the town's money and what he spends it on"
+    ],
+    "guard": ["Lewis and Marnie", "Marnie and Lewis", "secret relationship", "purple shorts", "gold statue", "golden statue"]
+  },
+  {
+    "name": "Linus",
+    "topics": [
+      "how people in town treat him when he looks through their bins"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Marnie",
+    "topics": [
+      "whatever there is between her and Lewis",
+      "how Shane is doing"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Pam",
+    "topics": [
+      "her drinking and what it does to Penny",
+      "her job driving the bus, which depends on the bus",
+      "whether she and Penny ever leave the trailer",
+      "what she owes at the saloon"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Pierre",
+    "topics": [
+      "how his contest with JojaMart turns out",
+      "what he suspects about Caroline's past"
+    ],
+    "guard": ["secret stash"]
+  },
+  {
+    "name": "Robin",
+    "topics": [
+      "how Sebastian and Demetrius get on, and whether Sebastian leaves",
+      "anything she builds or repairs for the farmer or the town"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Vincent",
+    "topics": [
+      "his father's time away and his coming home"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Willy",
+    "topics": [
+      "where the old boat in his back room could take him"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Dwarf",
+    "topics": [
+      "how he and Krobus stand with each other"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Krobus",
+    "topics": [
+      "how he and the Dwarf stand with each other"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Leo",
+    "topics": [
+      "who raised him on the island",
+      "his coming to live in the valley"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Sandy",
+    "topics": [
+      "who is behind the door at the back of her shop"
+    ],
+    "guard": []
+  },
+  {
+    "name": "Wizard",
+    "topics": [
+      "who in town he may be related to"
+    ],
+    "guard": ["wizard's daughter"]
+  }
+]

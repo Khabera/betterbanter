@@ -7,6 +7,7 @@ using TownTalk.Core.Characters;
 using TownTalk.Core.Guardrails;
 using TownTalk.Core.Llm;
 using TownTalk.Core.Memory;
+using TownTalk.Core.Story;
 using TownTalk.Framework;
 
 namespace TownTalk;
@@ -17,6 +18,7 @@ namespace TownTalk;
 ///   the event watcher turns what happens in the game into villagers' memories;
 ///   the dialogue director prepares new lines for nearby villagers and hands them to the game;
 ///   the nightly summarizer folds each day into what a villager thinks of the farmer;
+///   the story director plans a few quiet things going on in town each season;
 ///   the memory store keeps it all in step with the save file.
 ///
 /// The game only saves overnight, so memories are only written when the game saves. Quitting
@@ -38,6 +40,7 @@ public sealed class ModEntry : Mod
     private EventWatcher watcher = null!;
     private DialogueDirector director = null!;
     private NightlySummarizer summarizer = null!;
+    private StoryDirector story = null!;
 
     /// <summary>Whether a save is loaded that the mod is working with.</summary>
     private bool active;
@@ -67,6 +70,7 @@ public sealed class ModEntry : Mod
             Model = this.config.Model,
             SummaryModel = this.config.SummaryModel,
             GiftModel = this.config.GiftModel,
+            DirectorModel = this.config.DirectorModel,
             Effort = this.config.Effort,
             UseRefusalFallback = this.config.UseRefusalFallback,
             TimeoutSeconds = Math.Clamp(this.config.RequestTimeoutSeconds, 5, 120)
@@ -77,6 +81,10 @@ public sealed class ModEntry : Mod
         this.director = new DialogueDirector(this.config, this.Monitor, this.client, this.usage, this.store, this.cards, this.reader, filter, this.mainThreadWork.Enqueue);
         this.watcher = new EventWatcher(this.store, this.Monitor, this.director.IsTracked);
         this.summarizer = new NightlySummarizer(this.config, this.Monitor, this.client, this.usage, this.store, this.cards, this.reader, this.mainThreadWork.Enqueue, this.SaveVillagerAfterSummary);
+
+        ReservedArcs reserved = ReservedArcs.LoadFile(Path.Combine(helper.DirectoryPath, "assets", "story", "reserved.json"), message => this.Monitor.Log(message, LogLevel.Warn));
+        this.story = new StoryDirector(this.config, this.Monitor, this.client, this.usage, this.store, this.cards, this.reader, filter, reserved, this.mainThreadWork.Enqueue, this.SaveStoryAfterChange);
+        this.director.Story = this.story;
 
         helper.Events.GameLoop.GameLaunched += this.OnGameLaunched;
         helper.Events.GameLoop.SaveLoaded += this.OnSaveLoaded;
@@ -92,6 +100,7 @@ public sealed class ModEntry : Mod
         helper.ConsoleCommands.Add("towntalk_prompt", "Prints the full prompt TownTalk would send for a villager right now, without sending it.\n\nUsage: towntalk_prompt <villager>", this.OnPromptCommand);
         helper.ConsoleCommands.Add("towntalk_test", "Asks Claude for a line from a villager and prints the reply here, without showing it in the game. Costs one request.\n\nUsage: towntalk_test <villager>", this.OnTestCommand);
         helper.ConsoleCommands.Add("towntalk_gift", "Asks Claude how a villager reacts to being handed the item you're holding and prints the reply here. The item isn't given and the reaction isn't kept. Costs one request. Add \"prompt\" to print the prompt instead of sending it.\n\nUsage: towntalk_gift <villager> [prompt]", this.OnGiftCommand);
+        helper.ConsoleCommands.Add("towntalk_story", "Shows this season's plan: what is quietly going on in town and who has it on their mind. Reading it gives away what villagers may bring up. Add \"prompt\" to print the request a plan is made from without sending it, or \"replan\" to throw the plan away and ask for a new one, which costs one request.\n\nUsage: towntalk_story [prompt|replan]", this.OnStoryCommand);
         helper.ConsoleCommands.Add("towntalk_forget", "Wipes what a villager remembers about the farmer. Takes effect in the save the next time the game saves.\n\nUsage: towntalk_forget <villager>", this.OnForgetCommand);
     }
 
@@ -132,6 +141,7 @@ public sealed class ModEntry : Mod
         this.reader.Reset();
         this.director.Reset();
         this.summarizer.Reset();
+        this.story.OnSaveLoaded(this.memoryFolder, today);
         this.watcher.OnSaveLoaded();
         this.active = true;
     }
@@ -145,6 +155,7 @@ public sealed class ModEntry : Mod
         {
             this.director.OnDayStarted();
             this.watcher.OnDayStarted();
+            this.story.OnDayStarted();
             this.director.Consider();
         });
     }
@@ -160,6 +171,7 @@ public sealed class ModEntry : Mod
         this.Guard(() =>
         {
             this.director.OnDayEnding();
+            this.story.OnDayEnding(this.endingDay);
             this.summarizer.Start(this.endingDay);
         });
         this.Monitor.Log(this.usage.Describe(), LogLevel.Trace);
@@ -179,6 +191,15 @@ public sealed class ModEntry : Mod
         {
             this.Monitor.Log($"Couldn't write villagers' memories to '{this.memoryFolder}': {ex.Message}", LogLevel.Error);
         }
+
+        try
+        {
+            this.story.Save(this.memoryFolder, this.endingDay);
+        }
+        catch (Exception ex)
+        {
+            this.Monitor.Log($"Couldn't write the season's plan to '{this.memoryFolder}': {ex.Message}", LogLevel.Warn);
+        }
     }
 
     private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
@@ -190,6 +211,7 @@ public sealed class ModEntry : Mod
 
         this.director.Reset();
         this.summarizer.Reset();
+        this.story.Reset();
         this.watcher.Reset();
         this.reader.Reset();
         this.store.Clear();
@@ -243,6 +265,28 @@ public sealed class ModEntry : Mod
     }
 
     /// <summary>
+    /// The season's plan can arrive or change when the game isn't saving: a new plan in the
+    /// morning, or a nightly look that comes back after the night's save. It is written straight
+    /// away if the save on disk already holds the day it belongs to. What the farmer heard
+    /// after that day is left out, and the plan is wound back to the save's morning on loading.
+    /// </summary>
+    /// <param name="day">The day the save must already hold for the file to be written now.</param>
+    private void SaveStoryAfterChange(int day)
+    {
+        if (!this.active || this.memoryFolder.Length == 0 || this.lastSavedDay < day)
+            return; // the night's save hasn't been written yet, and will carry it
+
+        try
+        {
+            this.story.Save(this.memoryFolder, this.lastSavedDay);
+        }
+        catch (Exception ex)
+        {
+            this.Monitor.Log($"Couldn't write the season's plan: {ex.Message}", LogLevel.Warn);
+        }
+    }
+
+    /// <summary>
     /// Run a piece of the mod's work so that a fault in it can never take the game down with
     /// it. After a few faults the mod stands down and villagers use the game's own lines.
     /// </summary>
@@ -291,6 +335,8 @@ public sealed class ModEntry : Mod
     {
         this.Monitor.Log($"{this.cards.Count} personality cards loaded. Dialogue model: {this.config.Model}. Summary model: {this.config.SummaryModel}. Gift model: {(string.IsNullOrWhiteSpace(this.config.GiftModel) ? this.config.Model : this.config.GiftModel.Trim())}.", LogLevel.Info);
         this.Monitor.Log(this.director.Describe(), LogLevel.Info);
+        if (this.active)
+            this.Monitor.Log(this.story.DescribeBriefly(), LogLevel.Info);
         this.Monitor.Log(this.usage.Describe(), LogLevel.Info);
         if (this.active)
             this.Monitor.Log($"Memories for this save are kept in: {this.memoryFolder}", LogLevel.Info);
@@ -321,6 +367,31 @@ public sealed class ModEntry : Mod
             this.Monitor.Log("\n" + this.director.PreviewGiftPrompt(npc), LogLevel.Info);
         else
             this.director.RunGiftTest(npc);
+    }
+
+    private void OnStoryCommand(string command, string[] args)
+    {
+        if (!this.active || !Context.IsWorldReady)
+        {
+            this.Monitor.Log("Load a save first.", LogLevel.Info);
+            return;
+        }
+
+        string what = args.Length > 0 ? args[0].Trim().ToLowerInvariant() : "";
+        switch (what)
+        {
+            case "prompt":
+                this.Monitor.Log("\n" + this.story.PreviewPlanPrompt(), LogLevel.Info);
+                break;
+
+            case "replan":
+                this.story.Replan();
+                break;
+
+            default:
+                this.Monitor.Log("\n" + this.story.Describe(), LogLevel.Info);
+                break;
+        }
     }
 
     private void OnForgetCommand(string command, string[] args)

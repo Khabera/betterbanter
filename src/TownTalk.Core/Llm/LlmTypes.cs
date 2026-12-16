@@ -21,7 +21,10 @@ public sealed class SystemBlock
 /// <summary>A request to a language model, independent of which backend serves it.</summary>
 public sealed class LlmRequest
 {
-    /// <summary>What the request is for: "dialogue", "gift" or "summary". It decides which model is used.</summary>
+    /// <summary>
+    /// What the request is for: "dialogue", "gift", "summary", or "plan" and "review" for the
+    /// story director. It decides which model is used.
+    /// </summary>
     public string Purpose { get; set; } = "dialogue";
 
     /// <summary>System prompt blocks, most stable first.</summary>
@@ -32,6 +35,19 @@ public sealed class LlmRequest
 
     /// <summary>The cap on tokens the model may produce, including any thinking.</summary>
     public int MaxTokens { get; set; } = 3000;
+
+    /// <summary>How much the model deliberates on this request. Empty uses the client's setting.</summary>
+    public string Effort { get; set; } = "";
+
+    /// <summary>
+    /// A JSON schema the reply must follow, as JSON text. Empty asks for plain text. The API
+    /// then sends back JSON that parses and matches the schema, unless the reply is declined or
+    /// cut off by the token cap.
+    /// </summary>
+    public string JsonSchema { get; set; } = "";
+
+    /// <summary>How long to wait for this reply, in seconds. Zero uses the client's setting.</summary>
+    public int TimeoutSeconds { get; set; }
 }
 
 /// <summary>How a request ended.</summary>

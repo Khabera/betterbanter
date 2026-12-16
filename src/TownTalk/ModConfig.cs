@@ -81,6 +81,42 @@ public sealed class ModConfig
     public bool NightlySummaries { get; set; } = true;
 
     /// <summary>
+    /// Give each season a little shape. At the start of a season the mod asks for a small plan:
+    /// a few low-key things going on in town, each involving a few villagers, and a few small
+    /// moments tied to particular days. Now and then one of those villagers has it on their
+    /// mind when they talk. It adds no lines of its own and changes nothing in the game.
+    /// </summary>
+    public bool StoryDirector { get; set; } = true;
+
+    /// <summary>
+    /// The model that plans the season and looks the plan over at night. Planning happens once
+    /// a season. Leave this empty to use the same model as everyday lines.
+    /// </summary>
+    public string DirectorModel { get; set; } = "claude-opus-5-5";
+
+    /// <summary>The most things that can be going on in town in one season. The director may plan fewer, or none.</summary>
+    public int MaxCurrentsPerSeason { get; set; } = 3;
+
+    /// <summary>The most small moments tied to particular days in one season. The director may plan fewer, or none.</summary>
+    public int MaxBeatsPerSeason { get; set; } = 4;
+
+    /// <summary>The most villagers whose lines may carry something from the season's plan on any one day.</summary>
+    public int MaxCueCarriersPerDay { get; set; } = 3;
+
+    /// <summary>
+    /// How much weight the season's plan may carry: "gentle" keeps everything at the scale of an
+    /// ordinary week, and "stakes" lets one current a season hold a real worry or a falling-out
+    /// that mends before the season ends.
+    /// </summary>
+    public string StoryDrama { get; set; } = "gentle";
+
+    /// <summary>
+    /// On nights when something bears on the season's plan, ask whether it should change. Most
+    /// nights nothing does and no request is made.
+    /// </summary>
+    public bool NightlyStoryCheck { get; set; } = true;
+
+    /// <summary>
     /// Also write lines for villagers that have no personality card, such as ones added by other
     /// mods. Their voice then comes only from their existing dialogue.
     /// </summary>

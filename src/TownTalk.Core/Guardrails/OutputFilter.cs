@@ -281,6 +281,27 @@ public sealed class OutputFilter
     }
 
     /// <summary>
+    /// Check a piece of direction that is not itself a line of dialogue, such as a cue from the
+    /// story director, against the same word lists a line has to pass. Returns what is wrong
+    /// with it, worded to follow "it", or null if nothing is.
+    /// </summary>
+    public string? CheckBackground(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        string? hit = FirstMatch(this.outOfWorld, text);
+        if (hit != null)
+            return $"steps outside the story (\"{hit}\")";
+
+        hit = FirstMatch(this.realWorld, text);
+        if (hit != null)
+            return $"mentions something from the real world (\"{hit}\")";
+
+        return FirstMatch(this.strongLanguage, text) != null ? "uses language too strong for the game's tone" : null;
+    }
+
+    /// <summary>
     /// Clean one box of dialogue: drop stage directions and markup, turn typographic characters
     /// into ones the game's font has, and remove every character the game's dialogue parser
     /// treats as a command.

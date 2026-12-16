@@ -7,6 +7,7 @@ using TownTalk.Core.Guardrails;
 using TownTalk.Core.Llm;
 using TownTalk.Core.Memory;
 using TownTalk.Core.Prompting;
+using TownTalk.Core.Story;
 using TownTalk.Core.World;
 
 namespace TownTalk.Framework;
@@ -54,6 +55,18 @@ internal sealed partial class DialogueDirector
 
         /// <summary>The earlier line the prepared line comes back to, if it was asked to pick up a thread.</summary>
         public SaidLine? FollowUp;
+
+        /// <summary>What the season's plan put on the villager's mind for the prepared line, if anything.</summary>
+        public StoryCue? Cue;
+
+        /// <summary>
+        /// Whether the prepared line is to be taken back because the day's share of lines from
+        /// the season's plan has been heard. It is done as soon as dialogue can be touched.
+        /// </summary>
+        public bool StandDown;
+
+        /// <summary>Counts the requests made for this villager, so a reply to one that was given up on is ignored.</summary>
+        public int Serial;
     }
 
     /// <summary>How many requests may be with the API at once.</summary>
@@ -89,6 +102,7 @@ internal sealed partial class DialogueDirector
     private readonly Action<Action> runOnMainThread;
 
     private readonly Dictionary<string, Slot> slots = new(StringComparer.Ordinal);
+    private bool standDownsPending;
     private int generation;
     private int inFlight;
     private int requestsToday;
@@ -113,6 +127,12 @@ internal sealed partial class DialogueDirector
         this.runOnMainThread = runOnMainThread;
     }
 
+    /// <summary>
+    /// The season's plan, which now and then gives a line something to be about. Null leaves
+    /// every line as it would be without one.
+    /// </summary>
+    public StoryDirector? Story { get; set; }
+
     /// <summary>Whether the mod writes lines for a villager, by internal name.</summary>
     public bool IsTracked(string name)
     {
@@ -124,6 +144,7 @@ internal sealed partial class DialogueDirector
     {
         this.generation++;
         this.slots.Clear();
+        this.standDownsPending = false;
         this.requestsToday = 0;
         this.linesShownToday = 0;
         this.warnedBudget = false;
@@ -143,6 +164,7 @@ internal sealed partial class DialogueDirector
     {
         this.generation++;
         this.slots.Clear();
+        this.standDownsPending = false;
         this.RemovePlacedGifts();
     }
 
@@ -168,6 +190,9 @@ internal sealed partial class DialogueDirector
             if (shown != null)
                 this.OnLineShown(shown);
         }
+
+        if (this.standDownsPending && CanTouchDialogue())
+            this.TakeBackStoodDown();
 
         this.NoticeGiftReaction();
 
@@ -225,6 +250,7 @@ internal sealed partial class DialogueDirector
         Slot slot = this.GetSlot(npc.Name);
         DialogueContext context = this.BuildContext(npc, card, slot, "");
         context.FollowUp = this.PickFollowUp(npc, slot, context.State);
+        context.Cue = this.Story?.CueFor(npc.Name, context.State, context.World, context.FollowUp, hold: false);
         LlmRequest request = PromptBuilder.BuildDialogue(context);
         return string.Join("\n\n----------\n\n", request.System.Select(block => block.Text.TrimEnd()).Append(request.User));
     }
@@ -246,8 +272,9 @@ internal sealed partial class DialogueDirector
         Slot slot = this.GetSlot(npc.Name);
         DialogueContext context = this.BuildContext(npc, card, slot, "");
         context.FollowUp = this.PickFollowUp(npc, slot, context.State);
+        context.Cue = this.Story?.CueFor(npc.Name, context.State, context.World, context.FollowUp, hold: false);
         LlmRequest request = PromptBuilder.BuildDialogue(context);
-        FilterContext filterContext = this.BuildFilterContext(npc, card, context.State, context.FollowUp, forEverydayLine: true);
+        FilterContext filterContext = this.BuildFilterContext(npc, card, context.State, context.FollowUp, forEverydayLine: true, carriedTopic: context.Cue?.EarlierTopic ?? "");
         string name = npc.Name;
         string model = this.config.Model;
         this.monitor.Log($"Asking {model} for a line from {name}...", LogLevel.Info);
@@ -431,7 +458,11 @@ internal sealed partial class DialogueDirector
     /// Whether the draft is an everyday line, which must stay off subjects raised in the last
     /// few days. A reaction to a gift is about the gift whatever was said before.
     /// </param>
-    private FilterContext BuildFilterContext(NPC npc, CharacterCard card, VillagerState state, SaidLine? followUp = null, bool forEverydayLine = false)
+    /// <param name="carriedTopic">
+    /// The subject under which the villager last brought up something the season's plan now
+    /// moves along, if any. Coming back to that one is the point, as with a thread picked up.
+    /// </param>
+    private FilterContext BuildFilterContext(NPC npc, CharacterCard card, VillagerState state, SaidLine? followUp = null, bool forEverydayLine = false, string carriedTopic = "")
     {
         bool isPartner = state.Relationship is RelationshipStatus.Dating or RelationshipStatus.Engaged or RelationshipStatus.Married;
         VillagerMemory memory = this.store.Get(npc.Name);
@@ -441,7 +472,7 @@ internal sealed partial class DialogueDirector
             RecentTopics = forEverydayLine
                 ? memory.RecentLines.Where(line => line.Topic.Length > 0 && today - line.Day <= Topics.RestDays).Select(line => line.Topic).ToList()
                 : new List<string>(),
-            FollowUpTopic = followUp?.Topic ?? "",
+            FollowUpTopic = followUp?.Topic ?? carriedTopic,
             RecentLines = memory.RecentLines.Select(line => line.Text).ToList(),
             GuardedTerms = OutputFilter.GuardedTermsFor(card, state.Hearts, isPartner),
             IsPartner = isPartner,
@@ -463,8 +494,9 @@ internal sealed partial class DialogueDirector
         {
             context = this.BuildContext(npc, card, slot, retryReason);
             context.FollowUp = this.PickFollowUp(npc, slot, context.State);
+            context.Cue = this.Story?.CueFor(npc.Name, context.State, context.World, context.FollowUp, hold: true);
             request = PromptBuilder.BuildDialogue(context);
-            filterContext = this.BuildFilterContext(npc, card, context.State, context.FollowUp, forEverydayLine: true);
+            filterContext = this.BuildFilterContext(npc, card, context.State, context.FollowUp, forEverydayLine: true, carriedTopic: context.Cue?.EarlierTopic ?? "");
         }
         catch (Exception ex)
         {
@@ -475,6 +507,9 @@ internal sealed partial class DialogueDirector
 
         slot.State = SlotState.Requesting;
         slot.FollowUp = context.FollowUp;
+        slot.Cue = context.Cue;
+        slot.StandDown = false;
+        slot.Serial++;
         slot.RequestsToday++;
         slot.PreparedTime = Game1.timeOfDay;
         slot.PreparedLocation = Game1.currentLocation?.NameOrUniqueName ?? "";
@@ -487,12 +522,13 @@ internal sealed partial class DialogueDirector
         string name = npc.Name;
         string model = this.config.Model;
         int generation = this.generation;
+        int serial = slot.Serial;
         bool isRetry = retryReason.Length > 0;
 
         Task.Run(async () =>
         {
             LlmResponse response = await this.Send(request).ConfigureAwait(false);
-            this.runOnMainThread(() => this.OnResponse(name, generation, response, filterContext, isRetry, model));
+            this.runOnMainThread(() => this.OnResponse(name, generation, serial, response, filterContext, isRetry, model));
         });
     }
 
@@ -509,7 +545,7 @@ internal sealed partial class DialogueDirector
         }
     }
 
-    private void OnResponse(string name, int generation, LlmResponse response, FilterContext filterContext, bool isRetry, string model)
+    private void OnResponse(string name, int generation, int serial, LlmResponse response, FilterContext filterContext, bool isRetry, string model)
     {
         this.inFlight = Math.Max(0, this.inFlight - 1);
         this.usage.Record(response, model);
@@ -524,8 +560,8 @@ internal sealed partial class DialogueDirector
             return; // the day ended, or the save was closed, while the request was out
 
         Slot slot = this.GetSlot(name);
-        if (slot.State != SlotState.Requesting)
-            return;
+        if (slot.State != SlotState.Requesting || slot.Serial != serial)
+            return; // this request was given up on while it was out
 
         if (this.config.LogPrompts && !string.IsNullOrWhiteSpace(response.Text))
             this.monitor.Log($"Reply for {name} ({response.Outcome}, {response.Model}):\n{response.Text.Trim()}", LogLevel.Debug);
@@ -563,21 +599,25 @@ internal sealed partial class DialogueDirector
 
             case LlmOutcome.AuthError:
                 slot.State = SlotState.Idle;
+                this.DropCue(slot);
                 this.Disable($"The Claude API did not accept the API key ({response.Error}). Check ApiKey in config.json, then restart the game.");
                 break;
 
             case LlmOutcome.BadRequest:
                 slot.State = SlotState.Idle;
+                this.DropCue(slot);
                 this.Disable($"The Claude API rejected the request ({response.Error}). Check the Model and Effort settings in config.json, then restart the game.");
                 break;
 
             case LlmOutcome.RateLimited:
                 slot.State = SlotState.Idle;
+                this.DropCue(slot);
                 this.Pause(response.RetryAfter ?? TimeSpan.FromSeconds(60), "the API asked us to slow down");
                 break;
 
             default:
                 slot.State = SlotState.Idle;
+                this.DropCue(slot);
                 this.consecutiveFailures++;
                 this.monitor.Log($"A request for {name} failed: {response.Error}", LogLevel.Trace);
                 if (this.consecutiveFailures >= 3)
@@ -609,7 +649,61 @@ internal sealed partial class DialogueDirector
         slot.Placed = null;
         slot.Replaced = null;
         slot.FollowUp = null;
+        this.DropCue(slot);
         slot.QuietUntil = Game1.timeOfDay + 200;
+    }
+
+    /// <summary>The slot's line will not be heard, so whatever it carried from the season's plan is free again.</summary>
+    private void DropCue(Slot slot)
+    {
+        slot.Cue = null;
+        slot.StandDown = false;
+        this.Story?.Release(slot.Name);
+    }
+
+    /// <summary>
+    /// The day's share of lines from the season's plan has been heard, and this villager has
+    /// another one waiting. It is taken back so the limit holds, and an ordinary line is
+    /// written in its place the next time the farmer is near.
+    /// </summary>
+    private void StandDown(string name)
+    {
+        if (!this.slots.TryGetValue(name, out Slot? slot) || slot.Cue == null)
+            return;
+
+        switch (slot.State)
+        {
+            case SlotState.Requesting:
+                // the reply on its way was written with the cue, and is ignored when it lands
+                slot.Serial++;
+                slot.State = SlotState.Idle;
+                slot.Cue = null;
+                break;
+
+            case SlotState.Ready:
+            case SlotState.Placed:
+                // a dialogue box is open right now, so the line comes out once it has closed
+                slot.StandDown = true;
+                this.standDownsPending = true;
+                break;
+        }
+    }
+
+    private void TakeBackStoodDown()
+    {
+        bool waiting = false;
+        foreach (Slot slot in this.slots.Values)
+        {
+            if (!slot.StandDown)
+                continue;
+
+            NPC? npc = Game1.getCharacterFromName(slot.Name);
+            if (npc == null || slot.State is SlotState.Idle or SlotState.Requesting)
+                slot.StandDown = false;
+            else if (!this.Withdraw(slot, npc))
+                waiting = true;
+        }
+        this.standDownsPending = waiting;
     }
 
     private void Disable(string reason)
@@ -765,6 +859,7 @@ internal sealed partial class DialogueDirector
         slot.Placed = null;
         slot.Replaced = null;
         slot.FollowUp = null;
+        this.DropCue(slot);
         return true;
     }
 
@@ -804,6 +899,14 @@ internal sealed partial class DialogueDirector
 
             string about = slot.Line.Topic.Length > 0 ? $" (about: {slot.Line.Topic}{(slot.FollowUp != null ? ", picking up an earlier thread" : "")})" : "";
             this.monitor.Log($"{slot.Name} said: {slot.Line.PlainText}{about}", LogLevel.Trace);
+
+            // a line written with something from the season's plan in view counts toward the
+            // day's few, whether or not the villager brought it up
+            if (slot.Cue != null && this.Story != null)
+            {
+                foreach (string name in this.Story.Heard(slot.Cue, slot.Line.PlainText, slot.Line.Topic))
+                    this.StandDown(name);
+            }
         }
 
         slot.LinesToday++;
@@ -816,6 +919,8 @@ internal sealed partial class DialogueDirector
         slot.Placed = null;
         slot.Replaced = null;
         slot.FollowUp = null;
+        slot.Cue = null;
+        slot.StandDown = false;
 
         // while the farmer reads, start on what the villager says if spoken to again
         this.Consider();

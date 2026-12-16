@@ -2,6 +2,7 @@ using System.Text;
 using TownTalk.Core.Characters;
 using TownTalk.Core.Llm;
 using TownTalk.Core.Memory;
+using TownTalk.Core.Story;
 using TownTalk.Core.Text;
 using TownTalk.Core.World;
 
@@ -31,6 +32,12 @@ public sealed class DialogueContext
     /// for an ordinary line. See <see cref="FollowUps"/>.
     /// </summary>
     public SaidLine? FollowUp { get; set; }
+
+    /// <summary>
+    /// Something the season's plan has put on this villager's mind, or null. Most lines carry
+    /// none. See <see cref="StoryBoard"/>.
+    /// </summary>
+    public StoryCue? Cue { get; set; }
 }
 
 /// <summary>
@@ -459,6 +466,18 @@ public static class PromptBuilder
         if (context.State.GiftedToday)
             notable.Add("The farmer gave " + name + " something earlier today.");
 
+        // something the season's plan has put on the villager's mind; see StoryBoard
+        StoryCue? cue = context.Cue;
+        if (cue != null && !cue.ForFollowUp && !string.IsNullOrWhiteSpace(cue.Text))
+        {
+            var item = new StringBuilder();
+            item.Append("On ").Append(name).Append("'s mind lately: ").Append(Sentence(cue.Text));
+            item.Append(" If it comes up, it is a passing remark in ").Append(name).Append("'s own words. It asks nothing of the farmer and offers nothing to go and see.");
+            if (!string.IsNullOrWhiteSpace(cue.EarlierTopic))
+                item.Append(' ').Append(name).Append(" has mentioned this to the farmer before (").Append(cue.EarlierTopic.Trim()).Append("), so a remark now moves on from there.");
+            notable.Add(item.ToString());
+        }
+
         return notable;
     }
 
@@ -468,8 +487,12 @@ public static class PromptBuilder
         VillagerMemory memory = context.Memory;
         int today = context.World.Day;
 
+        // the thread being picked up, and a subject the season's plan carries forward, are the
+        // two things a villager is meant to come back to
+        string carried = context.Cue?.EarlierTopic ?? "";
         List<SaidLine> subjects = Topics.Recent(memory, today)
             .Where(line => context.FollowUp == null || !Topics.Same(line.Topic, context.FollowUp.Topic))
+            .Where(line => carried.Length == 0 || !Topics.Same(line.Topic, carried))
             .ToList();
         if (memory.RecentLines.Count == 0)
             return;
@@ -494,6 +517,8 @@ public static class PromptBuilder
         scene.Append("- ").Append(Capitalize(MemoryRetriever.Ago(context.World.Day, earlier.Day))).Append(' ').Append(name).Append(" said to the farmer: \"").Append(earlier.Text.Trim()).Append("\"\n");
         if (!string.IsNullOrWhiteSpace(earlier.Topic))
             scene.Append("- That was about: ").Append(earlier.Topic.Trim()).Append(".\n");
+        if (context.Cue is { ForFollowUp: true } cue && !string.IsNullOrWhiteSpace(cue.Text))
+            scene.Append("- Where the matter stands now: ").Append(Sentence(cue.Text)).Append(" Keep to that. It asks nothing of the farmer and offers nothing to go and see.\n");
         scene.Append("- This time ").Append(name).Append(" comes back to it: where it stands now, how it turned out, or that it is still on their mind. This takes the place of an ordinary line, and nothing else needs mentioning.\n");
     }
 
@@ -550,6 +575,13 @@ public static class PromptBuilder
         builder.Append(label).Append(":\n");
         foreach (string value in values)
             builder.Append("- ").Append(value.Trim()).Append('\n');
+    }
+
+    /// <summary>End a note with a full stop so more can follow it on the same line.</summary>
+    private static string Sentence(string text)
+    {
+        string trimmed = text.Trim();
+        return trimmed.Length == 0 || ".!?".IndexOf(trimmed[^1]) >= 0 ? trimmed : trimmed + ".";
     }
 
     private static string Capitalize(string text)

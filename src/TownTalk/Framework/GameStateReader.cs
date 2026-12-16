@@ -6,6 +6,7 @@ using StardewValley.ItemTypeDefinitions;
 using StardewValley.TokenizableStrings;
 using TownTalk.Core.Characters;
 using TownTalk.Core.Memory;
+using TownTalk.Core.Story;
 using TownTalk.Core.World;
 using SObject = StardewValley.Object;
 
@@ -474,6 +475,56 @@ internal sealed class GameStateReader
     }
 
     /// <summary>The standing facts about the valley, leaving out anything that is still fresh news.</summary>
+    /// <summary>
+    /// The festivals in what is left of the season, for a plan that looks ahead. A festival that
+    /// runs for several days is listed once, on its first day.
+    /// </summary>
+    /// <param name="fromDay">The first day of the month to look at.</param>
+    public List<CalendarDay> ReadCalendar(int fromDay)
+    {
+        var calendar = new List<CalendarDay>();
+        string running = "";
+        for (int day = Math.Max(1, fromDay); day <= 28; day++)
+        {
+            string festival = FestivalOn(day, Game1.season);
+            if (festival.Length == 0)
+            {
+                running = "";
+                continue;
+            }
+
+            if (festival == running)
+            {
+                calendar[^1].What = running + " (through day " + day + ")";
+                continue;
+            }
+
+            running = festival;
+            calendar.Add(new CalendarDay { Day = day, What = festival });
+        }
+        return calendar;
+    }
+
+    /// <summary>The day of the current season a villager's birthday falls on, or 0 if it is in another season.</summary>
+    public static int BirthdayThisSeason(NPC npc)
+    {
+        return npc.Birthday_Day > 0 && string.Equals(npc.Birthday_Season, Game1.currentSeason, StringComparison.OrdinalIgnoreCase)
+            ? npc.Birthday_Day
+            : 0;
+    }
+
+    /// <summary>The villager the farmer is married or engaged to, by the name the game shows, or empty.</summary>
+    public static string ReadSpouseName()
+    {
+        return DescribeSpouse(Game1.player);
+    }
+
+    /// <summary>Standing facts about the valley, leaving out what is still fresh enough to count as news.</summary>
+    public List<string> ReadTownFacts(TownMemory town)
+    {
+        return this.ReadTownFacts(town, Game1.Date.TotalDays);
+    }
+
     private List<string> ReadTownFacts(TownMemory town, int today)
     {
         var facts = new List<string>();
