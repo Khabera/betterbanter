@@ -50,6 +50,18 @@ public sealed class SaidLine
 {
     public int Day { get; set; }
     public string Text { get; set; } = "";
+
+    /// <summary>
+    /// What the line was about, in a few words the writer supplied, or empty if unknown. It is
+    /// how a villager stays off a subject they have already raised, and how they come back to one.
+    /// </summary>
+    public string Topic { get; set; } = "";
+
+    /// <summary>Whether this line was itself the villager coming back to something said earlier.</summary>
+    public bool IsFollowUp { get; set; }
+
+    /// <summary>The day the villager came back to this line, or -1 if they haven't.</summary>
+    public int FollowedUpDay { get; set; } = -1;
 }
 
 /// <summary>

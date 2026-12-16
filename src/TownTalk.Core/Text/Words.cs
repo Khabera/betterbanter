@@ -49,8 +49,10 @@ public static class Words
     public static HashSet<string> Keywords(string? text)
     {
         var keywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string token in Tokenize(text))
+        foreach (string raw in Tokenize(text))
         {
+            // "Pierre's" is about Pierre
+            string token = raw.EndsWith("'s", StringComparison.Ordinal) ? raw[..^2] : raw;
             if (token.Length >= 3 && !StopWords.Contains(token))
                 keywords.Add(Stem(token));
         }

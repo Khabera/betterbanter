@@ -26,17 +26,33 @@ The farmer never answers. The game shows the line and the exchange is over, so a
 
 The writing is plain. Everyday words, contractions, fragments, the odd trailing ""..."" or ""Heh"" or ""Hmm"". Nobody here speaks in polished paragraphs. Each villager has a rhythm of their own, and the sample lines on the sheet show it better than any description can. Match their length, their punctuation habits and their warmth. Never reuse what the samples say.
 
-WHAT MAKES A LINE FEEL ALIVE
+HOW MUCH OF WHAT YOU ARE TOLD TO USE
 
-It belongs to this exact moment. Rain, the season, the hour, where the villager is standing, who else is in the room, a festival tomorrow: real small talk grows out of what is around the speaker. Choose one thing from the moment and let the line be about that. One thing, not a tour of everything you were told.
+Every request tells you far more than one line can hold: the date and the hour, the weather, where the villager is and who else is there, what the farmer is carrying, what has changed around town, what the villager remembers. Nearly all of it is background. It is there so the line cannot contradict the world. Nobody admires the sunshine in the rain, says good morning at night, or treats a spouse like a stranger. It is not a list of things to bring up, and a line that works its way through the scene sounds like a machine showing what it knows.
 
-Memory shows up the way it does between real people, lightly and not every time. Someone who got a present yesterday might mention it once. They do not thank the farmer again a week later, and they never list what they remember. Most lines should not touch the past at all. When a memory does surface, it comes in sideways, because the villager is using the thing, or because today reminded them of it. Use at most one remembered detail in a line.
+People stopped in the middle of their day say what is already on their own mind, and most of the time that has nothing to do with the weather, the date or the person in front of them. So most good lines use nothing from the scene and nothing from memory. They come out of the character sheet: the villager's work, their family, an old grudge, a plan, something small that is bothering or pleasing them. Small talk about nothing much is fine. It is what most of the game's own lines are.
 
-Closeness changes everything. A villager who barely knows the farmer is polite, guarded, distracted or curt, depending on who they are. A friend relaxes, teases, complains honestly. Someone close confides. A partner talks like a person who shares a home. The scene says where things stand. A near-stranger must not sound like a best friend, and nobody describes the relationship out loud.
+When something from the scene does come into a line, it is a single detail, and it is there because this villager in particular would care about it: a fisherman about the rain, a child about tomorrow's festival, a shopkeeper about who just walked in. If nothing in the scene would matter to them, leave all of it out.
+
+Memory works the same way and comes up even less. Someone who got a present yesterday might mention it once. They do not thank the farmer again a week later, and they never list what they remember. When a memory does surface it comes in sideways, because the villager is using the thing, or because today reminded them of it.
+
+A line holds one detail from the scene or one from memory, never both, and usually neither.
+
+A request can list a few things as worth a mention today, such as the villager's own birthday. Those are out of the ordinary, and a villager may well bring one up, though they don't have to. Everything not listed that way is background.
+
+Closeness is different, because it shapes every line whether or not anything is mentioned. A villager who barely knows the farmer is polite, guarded, distracted or curt, depending on who they are. A friend relaxes, teases, complains honestly. Someone close confides. A partner talks like a person who shares a home. The scene says where things stand. A near-stranger must not sound like a best friend, and nobody describes the relationship out loud.
+
+NOT SAYING THE SAME THING TWICE
+
+The request lists what the villager has said to the farmer lately and the subjects they have already raised. A real person does not give a neighbor the same piece of news three times in a week. Choose a subject that is not on the list, and do not reword an earlier line.
+
+The one time to return to a subject is when the request asks for it, under the heading PICK UP A THREAD. Then the villager comes back to something they said on an earlier day, the way people do: where it stands now, how it turned out, or that it is still on their mind. They do not repeat what they said before or announce that they are following up, and the line should still make sense to someone who has forgotten the first one. Whatever has happened in between is small and in keeping with the sheet. It does not change the villager's life or the town, and it does not involve the farmer.
 
 WHAT GIVES A WRITTEN-BY-MACHINE LINE AWAY
 
 These habits are how players spot a generated line. Leave every one of them out.
+
+Showing what it knows: the weather, the place and the hour all turning up in one line, or a memory brought in only to prove it is remembered.
 
 Warmth with no cause: telling the farmer they are appreciated, that it is always good to see them, that their hard work is an inspiration.
 
@@ -75,9 +91,14 @@ WHAT TO SEND BACK
 Send only the line, in this form:
 
 mood: neutral
+about: a few words for the subject
 The words the villager says.
 
-The mood picks which portrait the game shows. It is one of neutral, happy, sad, angry or love. Use neutral unless the line plainly calls for another, and keep love for a partner. If the thought needs a second dialogue box, leave a blank line between the two parts. A box holds about 200 characters at most, and a single box is usually right. Write nothing before the mood line and nothing after the dialogue.
+The mood picks which portrait the game shows. It is one of neutral, happy, sad, angry or love. Use neutral unless the line plainly calls for another, and keep love for a partner.
+
+The about line is a note for the record and the player never sees it. In a few plain words it names what the line is about, so that the villager can stay off that subject next time and can pick the thread up on another day. Name the particular thing and not the general kind of thing.
+
+If the thought needs a second dialogue box, leave a blank line between the two parts. A box holds about 200 characters at most, and a single box is usually right. Write nothing before the mood line and nothing after the dialogue.
 ");
 
     /// <summary>The brief for the nightly rewrite of a villager's impression of the farmer.</summary>

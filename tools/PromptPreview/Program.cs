@@ -13,6 +13,7 @@ using TownTalk.Core.World;
 //   dotnet run --project tools/PromptPreview -- Abigail --send 3
 //   dotnet run --project tools/PromptPreview -- Abigail --gift Amethyst --taste love
 //
+// --followup has the villager pick up something they said a few days earlier.
 // --gift shows the prompt for a reaction to being handed that item instead of an everyday line.
 // With --send it goes to the gift model (--gift-model, Haiku 5.5 unless you say otherwise).
 //
@@ -24,8 +25,8 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
 {
     Console.WriteLine("Usage: PromptPreview <villager> [--hearts N] [--season S] [--day N] [--year N] [--time HHMM] [--weather TEXT]");
     Console.WriteLine("                     [--location TEXT] [--farmer NAME] [--farm NAME] [--status friendly|dating|engaged|married|divorced]");
-    Console.WriteLine("                     [--again] [--samples FILE] [--cards FOLDER] [--model ID] [--send N]");
-    Console.WriteLine("                     [--gift ITEM] [--taste love|like|neutral|dislike|hate] [--birthday] [--gift-model ID]");
+    Console.WriteLine("                     [--again] [--followup] [--samples FILE] [--cards FOLDER] [--model ID] [--send N]");
+    Console.WriteLine("                     [--said \"SUBJECT | LINE\"] [--gift ITEM] [--taste love|like|neutral|dislike|hate] [--birthday] [--gift-model ID]");
     return 0;
 }
 
@@ -78,6 +79,15 @@ if (hearts >= 2)
     memory.Events.Add(new MemoryEvent { Day = today - 6, Season = season, DayOfMonth = dayOfMonth - 6, Kind = MemoryKind.Talk, Importance = 1, Text = $"{farmer} stopped to talk with me (Pelican Town, in the morning)." });
 }
 
+// --said "subject | the line" adds something the villager said three days ago, so the lists of
+// what has been said and --followup have something to work with
+string saidEarlier = Option("said", "");
+if (saidEarlier.Contains('|'))
+{
+    string[] parts = saidEarlier.Split('|', 2);
+    memory.RecentLines.Add(new SaidLine { Day = today - 3, Topic = Topics.Clean(parts[0]), Text = parts[1].Trim() });
+}
+
 var context = new DialogueContext
 {
     Card = card,
@@ -109,6 +119,12 @@ var context = new DialogueContext
     Memory = memory,
     SampleLines = samples
 };
+if (Flag("followup"))
+{
+    context.FollowUp = FollowUps.Pick(memory, today, chance: 1, seed: today);
+    if (context.FollowUp == null)
+        Console.Error.WriteLine("--followup needs something said earlier. Add one with --said \"subject | the line\".");
+}
 
 string giftName = Option("gift", "");
 var gift = new GiftInfo { ItemId = "(O)" + giftName, Name = giftName, Taste = Option("taste", GiftTaste.Like).ToLowerInvariant() };
@@ -154,6 +170,8 @@ for (int i = 0; i < count; i++)
     FilterResult result = filter.Check(response.Text, new FilterContext
     {
         RecentLines = said.ToList(),
+        RecentTopics = giftName.Length > 0 ? new List<string>() : memory.RecentLines.Where(line => line.Topic.Length > 0 && today - line.Day <= Topics.RestDays).Select(line => line.Topic).ToList(),
+        FollowUpTopic = context.FollowUp?.Topic ?? "",
         GuardedTerms = OutputFilter.GuardedTermsFor(card, hearts, partner),
         IsPartner = partner,
         SpeakerName = card.Name,
@@ -163,11 +181,11 @@ for (int i = 0; i < count; i++)
     if (result.Accepted && result.Line != null)
     {
         said.Add(result.Line.PlainText);
-        Console.WriteLine($"[{result.Line.Mood}] {string.Join("  //  ", result.Line.Boxes)}");
+        Console.WriteLine($"[{result.Line.Mood}{(result.Line.Topic.Length > 0 ? ", about " + result.Line.Topic : "")}] {string.Join("  //  ", result.Line.Boxes)}");
         Console.WriteLine($"    in the game: {DialogueFormatter.ToGameString(result.Line)}");
 
         // the next request sees this line as already said, as it would in the game
-        memory.RecentLines.Add(new SaidLine { Day = today, Text = result.Line.PlainText });
+        memory.RecentLines.Add(new SaidLine { Day = today, Text = result.Line.PlainText, Topic = result.Line.Topic });
         request = Build();
     }
     else

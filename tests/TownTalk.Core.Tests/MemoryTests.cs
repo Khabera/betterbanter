@@ -128,16 +128,85 @@ public sealed class MemoryStoreTests : IDisposable
     }
 
     [Fact]
-    public void Only_the_last_dozen_lines_are_kept()
+    public void Only_the_most_recent_lines_are_kept()
     {
         var store = new MemoryStore();
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < MemoryStore.MaxRecentLines + 10; i++)
             store.RememberLine("Sam", i, $"line {i}");
 
         List<SaidLine> lines = store.Get("Sam").RecentLines;
         Assert.Equal(MemoryStore.MaxRecentLines, lines.Count);
-        Assert.Equal("line 19", lines[^1].Text);
-        Assert.Equal("line 8", lines[0].Text);
+        Assert.Equal($"line {MemoryStore.MaxRecentLines + 9}", lines[^1].Text);
+        Assert.Equal("line 10", lines[0].Text);
+    }
+
+    [Fact]
+    public void A_line_is_kept_with_what_it_was_about()
+    {
+        var store = new MemoryStore();
+        SaidLine line = store.RememberLine("Sam", 4, "Vincent got into my amp cables again.", " \"Vincent and the amp cables.\" ", isFollowUp: true);
+
+        Assert.Equal("Vincent and the amp cables", line.Topic);
+        Assert.True(line.IsFollowUp);
+        Assert.Equal(-1, line.FollowedUpDay);
+        Assert.Same(line, store.Get("Sam").RecentLines.Single());
+    }
+
+    [Fact]
+    public void Subjects_and_threads_survive_a_save_and_a_load()
+    {
+        var store = new MemoryStore();
+        SaidLine first = store.RememberLine("Sam", 4, "Vincent got into my amp cables again.", "Vincent and the amp cables");
+        store.RememberLine("Sam", 6, "Mom made me buy new cables. With my own money.", "Vincent and the amp cables", isFollowUp: true);
+        store.MarkFollowedUp("Sam", first, 6);
+        store.Save(this.folder, throughDay: 6);
+
+        var loaded = new MemoryStore();
+        loaded.Load(this.folder, currentDay: 7);
+        List<SaidLine> lines = loaded.Get("Sam").RecentLines;
+
+        Assert.Equal("Vincent and the amp cables", lines[0].Topic);
+        Assert.Equal(6, lines[0].FollowedUpDay);
+        Assert.False(lines[0].IsFollowUp);
+        Assert.True(lines[1].IsFollowUp);
+    }
+
+    [Fact]
+    public void Winding_back_reopens_a_thread_that_was_picked_up_on_a_day_that_no_longer_exists()
+    {
+        var store = new MemoryStore();
+        SaidLine first = store.RememberLine("Sam", 4, "Vincent got into my amp cables again.", "Vincent and the amp cables");
+        store.RememberLine("Sam", 6, "Mom made me buy new cables.", "Vincent and the amp cables", isFollowUp: true);
+        store.MarkFollowedUp("Sam", first, 6);
+        store.Save(this.folder, throughDay: 6);
+
+        var loaded = new MemoryStore();
+        loaded.Load(this.folder, currentDay: 5); // an older copy of the save, opening on day 5
+
+        SaidLine kept = Assert.Single(loaded.Get("Sam").RecentLines);
+        Assert.Equal(4, kept.Day);
+        Assert.Equal(-1, kept.FollowedUpDay);
+        Assert.True(FollowUps.IsOpen(kept, today: 5));
+    }
+
+    [Fact]
+    public void A_memory_file_from_before_subjects_were_kept_still_loads()
+    {
+        Directory.CreateDirectory(this.folder);
+        File.WriteAllText(Path.Combine(this.folder, MemoryStore.FileNameFor("Sam")), """
+            { "Version": 1, "Name": "Sam", "Summary": "", "SummaryThroughDay": -1, "Events": [],
+              "RecentLines": [ { "Day": 3, "Text": "Band practice ran late." } ] }
+            """);
+
+        var loaded = new MemoryStore();
+        var errors = new List<string>();
+        loaded.Load(this.folder, currentDay: 5, errors.Add);
+
+        Assert.Empty(errors);
+        SaidLine line = Assert.Single(loaded.Get("Sam").RecentLines);
+        Assert.Equal("", line.Topic);
+        Assert.Equal(-1, line.FollowedUpDay);
+        Assert.False(FollowUps.IsOpen(line, today: 5)); // with no subject there is no thread to pick up
     }
 
     [Fact]

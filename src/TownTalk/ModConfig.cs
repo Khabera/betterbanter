@@ -49,6 +49,13 @@ public sealed class ModConfig
     public int MaxRequestsPerDay { get; set; } = 60;
 
     /// <summary>
+    /// How often a villager comes back to something they told you on an earlier day, when there
+    /// is something to come back to: 0 is never, 1 is every time. The default is about one line
+    /// in four.
+    /// </summary>
+    public double FollowUpChance { get; set; } = 0.25;
+
+    /// <summary>
     /// Have villagers react in new words when you hand them a gift. A reaction is only written
     /// when the game would accept the gift, and it is kept and said again whenever you bring
     /// that villager the same thing during the rest of the season.

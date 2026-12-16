@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using TownTalk.Core.Memory;
 using TownTalk.Core.Text;
 
 namespace TownTalk.Core.Guardrails;
@@ -22,6 +23,9 @@ public sealed class FilteredLine
     public List<string> Boxes { get; set; } = new();
 
     public Mood Mood { get; set; } = Mood.Neutral;
+
+    /// <summary>What the writer says the line is about, in a few words, or empty if it didn't say.</summary>
+    public string Topic { get; set; } = "";
 
     /// <summary>The whole line as plain text, for memory and logs.</summary>
     public string PlainText => string.Join(" ", this.Boxes);
@@ -46,6 +50,18 @@ public sealed class FilterContext
 {
     /// <summary>Lines the villager has said recently. A draft too close to one of these is thrown out.</summary>
     public List<string> RecentLines { get; set; } = new();
+
+    /// <summary>
+    /// Subjects the villager raised in the last few days. A draft that says it is about one of
+    /// these is thrown out, so the same piece of news isn't told twice in a week.
+    /// </summary>
+    public List<string> RecentTopics { get; set; } = new();
+
+    /// <summary>
+    /// The subject the villager was asked to come back to, if any. Returning to that one is the
+    /// point, so it is exempt from the check above.
+    /// </summary>
+    public string FollowUpTopic { get; set; } = "";
 
     /// <summary>Words that would give away a secret the villager is still keeping.</summary>
     public List<string> GuardedTerms { get; set; } = new();
@@ -114,6 +130,7 @@ public sealed class LoreRules
 /// </summary>
 public sealed class OutputFilter
 {
+    private static readonly Regex AboutLine = new(@"^\s*\**\s*about\s*\**\s*[:=]\s*(.*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex MoodLine = new(@"^\s*mood\s*[:=]\s*\**\s*([A-Za-z]+)\s*\**\s*$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex AsteriskAction = new(@"\*[^*\n]{1,80}\*", RegexOptions.Compiled);
     private static readonly Regex LeadingParenthetical = new(@"^\s*[\(\[][^\)\]\n]{1,80}[\)\]]\s*", RegexOptions.Compiled);
@@ -149,6 +166,16 @@ public sealed class OutputFilter
 
         Mood mood = Mood.Neutral;
         var lines = text.Split('\n').ToList();
+
+        // the writer's note on what the line is about is for the record, never for the game
+        string topic = "";
+        int aboutIndex = lines.FindIndex(l => AboutLine.IsMatch(l));
+        if (aboutIndex >= 0)
+        {
+            topic = Topics.Clean(AboutLine.Match(lines[aboutIndex]).Groups[1].Value);
+            lines.RemoveAll(l => AboutLine.IsMatch(l));
+        }
+
         int moodIndex = lines.FindIndex(l => MoodLine.IsMatch(l));
         if (moodIndex >= 0)
         {
@@ -234,13 +261,22 @@ public sealed class OutputFilter
                 return FilterResult.Reject("it was too close to something the villager already said");
         }
 
+        if (topic.Length > 0)
+        {
+            foreach (string earlier in context.RecentTopics)
+            {
+                if (Topics.Same(topic, earlier) && !Topics.Same(earlier, context.FollowUpTopic))
+                    return FilterResult.Reject($"it comes back to a subject the villager raised only days ago ({earlier}); choose another");
+            }
+        }
+
         if (mood == Mood.Love && !context.IsPartner)
             mood = Mood.Happy;
 
         return new FilterResult
         {
             Accepted = true,
-            Line = new FilteredLine { Boxes = boxes, Mood = mood }
+            Line = new FilteredLine { Boxes = boxes, Mood = mood, Topic = topic }
         };
     }
 

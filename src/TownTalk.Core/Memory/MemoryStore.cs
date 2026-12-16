@@ -18,7 +18,7 @@ namespace TownTalk.Core.Memory;
 public sealed class MemoryStore
 {
     /// <summary>How many lines a villager remembers having said.</summary>
-    public const int MaxRecentLines = 12;
+    public const int MaxRecentLines = 30;
 
     /// <summary>How many already-summarized everyday events are kept per villager.</summary>
     public const int MaxRoutineEvents = 30;
@@ -70,12 +70,38 @@ public sealed class MemoryStore
     }
 
     /// <summary>Record a line the villager said, so it isn't repeated.</summary>
-    public void RememberLine(string name, int day, string text)
+    /// <param name="name">The villager.</param>
+    /// <param name="day">The day it was said, as days since the save began.</param>
+    /// <param name="text">The words.</param>
+    /// <param name="topic">What the line was about, in a few words, or empty.</param>
+    /// <param name="isFollowUp">Whether the line came back to something the villager said earlier.</param>
+    public SaidLine RememberLine(string name, int day, string text, string topic = "", bool isFollowUp = false)
     {
         VillagerMemory memory = this.Get(name);
-        memory.RecentLines.Add(new SaidLine { Day = day, Text = text });
+        var line = new SaidLine { Day = day, Text = text, Topic = Topics.Clean(topic), IsFollowUp = isFollowUp };
+        memory.RecentLines.Add(line);
         if (memory.RecentLines.Count > MaxRecentLines)
             memory.RecentLines.RemoveRange(0, memory.RecentLines.Count - MaxRecentLines);
+        return line;
+    }
+
+    /// <summary>
+    /// Note that a villager has come back to something they said earlier, so that the same
+    /// thread isn't picked up a second time.
+    /// </summary>
+    /// <param name="name">The villager.</param>
+    /// <param name="earlier">The line that was followed up.</param>
+    /// <param name="day">The day the villager came back to it.</param>
+    public void MarkFollowedUp(string name, SaidLine earlier, int day)
+    {
+        if (!this.villagers.TryGetValue(name, out VillagerMemory? memory))
+            return;
+
+        foreach (SaidLine line in memory.RecentLines)
+        {
+            if (line.Day == earlier.Day && string.Equals(line.Text, earlier.Text, StringComparison.Ordinal))
+                line.FollowedUpDay = day;
+        }
     }
 
     /// <summary>
@@ -295,6 +321,12 @@ public sealed class MemoryStore
     {
         memory.Events.RemoveAll(e => e.Day >= currentDay);
         memory.RecentLines.RemoveAll(l => l.Day >= currentDay);
+        foreach (SaidLine line in memory.RecentLines)
+        {
+            // the conversation that came back to this line hasn't happened in this save
+            if (line.FollowedUpDay >= currentDay)
+                line.FollowedUpDay = -1;
+        }
         if (memory.SummaryThroughDay >= currentDay)
         {
             // The summary describes days this save hasn't reached. The text can't be un-written,

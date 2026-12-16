@@ -25,6 +25,12 @@ public sealed class DialogueContext
 
     /// <summary>Why an earlier draft was thrown out, when this is a second attempt.</summary>
     public string RetryReason { get; set; } = "";
+
+    /// <summary>
+    /// Something the villager said on an earlier day that they come back to this time, or null
+    /// for an ordinary line. See <see cref="FollowUps"/>.
+    /// </summary>
+    public SaidLine? FollowUp { get; set; }
 }
 
 /// <summary>
@@ -186,20 +192,16 @@ public static class PromptBuilder
         string name = DisplayName(card, context.Facts);
         var scene = new StringBuilder();
 
-        // the moment
+        // The moment. Everything under this heading is background: it keeps the line from
+        // contradicting the world, and the brief tells the writer it is not a list to work through.
         scene.Append("THE MOMENT\n");
+        scene.Append("Background. The line must not contradict it and needn't mention any of it.\n");
         scene.Append("- It is ").Append(world.Weekday).Append(", ").Append(Capitalize(world.Season)).Append(' ').Append(world.DayOfMonth)
             .Append(", year ").Append(world.Year).Append(", ").Append(DescribeTime(world.TimeOfDay)).Append(".\n");
         scene.Append("- Weather: ").Append(world.Weather);
         if (!string.IsNullOrWhiteSpace(world.WeatherTomorrow))
             scene.Append(". Tomorrow's forecast: ").Append(world.WeatherTomorrow);
         scene.Append(".\n");
-        if (!string.IsNullOrWhiteSpace(world.FestivalToday))
-            scene.Append("- Today is ").Append(world.FestivalToday).Append(".\n");
-        if (!string.IsNullOrWhiteSpace(world.FestivalTomorrow))
-            scene.Append("- Tomorrow is ").Append(world.FestivalTomorrow).Append(".\n");
-        if (state.IsBirthdayToday)
-            scene.Append("- Today is ").Append(name).Append("'s birthday.\n");
 
         scene.Append("- ").Append(name).Append(" is ");
         scene.Append(string.IsNullOrWhiteSpace(world.Location) ? "out and about" : "at " + world.Location);
@@ -216,6 +218,16 @@ public static class PromptBuilder
             scene.Append("- Around the valley: ").Append(string.Join(" ", world.TownFacts)).Append('\n');
         }
 
+        // the few things that are out of the ordinary today, set apart from the background
+        List<string> notable = NotableToday(context, name);
+        if (notable.Count > 0)
+        {
+            scene.Append('\n').Append("WORTH A MENTION TODAY\n");
+            scene.Append("Out of the ordinary, so ").Append(name).Append(" may well bring one up. One at most.\n");
+            foreach (string item in notable)
+                scene.Append("- ").Append(item).Append('\n');
+        }
+
         // the two of them
         AppendFarmer(scene, context, name);
 
@@ -226,13 +238,12 @@ public static class PromptBuilder
         else
             scene.Append("- They haven't spoken yet today.\n");
 
-        if (state.GiftedToday)
-            scene.Append("- The farmer gave ").Append(name).Append(" something earlier today.\n");
-
         AppendSecrets(scene, card, state);
 
-        // memory
+        // memory, what has been said, and a thread to pick up
         AppendMemory(scene, context, name);
+        AppendSaid(scene, context, name);
+        AppendFollowUp(scene, context, name);
 
         // the ask
         scene.Append('\n');
@@ -408,6 +419,7 @@ public static class PromptBuilder
         VillagerMemory memory = context.Memory;
 
         scene.Append('\n').Append("WHAT ").Append(name.ToUpperInvariant()).Append(" REMEMBERS\n");
+        scene.Append("Background as well. Most lines touch none of it.\n");
         scene.Append("- Overall impression of the farmer: ");
         scene.Append(string.IsNullOrWhiteSpace(memory.Summary) ? "none yet." : memory.Summary.Trim()).Append('\n');
 
@@ -430,7 +442,59 @@ public static class PromptBuilder
                 scene.Append("  - ").Append(MemoryRetriever.Ago(world.Day, item.Day)).Append(": ").Append(item.Text.Trim()).Append('\n');
         }
 
-        AppendSaidLines(scene, memory, world.Day, "- Already said to the farmer. Never repeat or rephrase these, and pick a different subject:");
+    }
+
+    /// <summary>The out-of-the-ordinary things about today that a villager might naturally bring up.</summary>
+    private static List<string> NotableToday(DialogueContext context, string name)
+    {
+        WorldSnapshot world = context.World;
+        var notable = new List<string>();
+
+        if (context.State.IsBirthdayToday)
+            notable.Add("Today is " + name + "'s birthday.");
+        if (!string.IsNullOrWhiteSpace(world.FestivalToday))
+            notable.Add("Today is " + world.FestivalToday + ".");
+        if (!string.IsNullOrWhiteSpace(world.FestivalTomorrow))
+            notable.Add("Tomorrow is " + world.FestivalTomorrow + ".");
+        if (context.State.GiftedToday)
+            notable.Add("The farmer gave " + name + " something earlier today.");
+
+        return notable;
+    }
+
+    /// <summary>What the villager has said lately and the subjects already raised, so neither comes round again.</summary>
+    private static void AppendSaid(StringBuilder scene, DialogueContext context, string name)
+    {
+        VillagerMemory memory = context.Memory;
+        int today = context.World.Day;
+
+        List<SaidLine> subjects = Topics.Recent(memory, today)
+            .Where(line => context.FollowUp == null || !Topics.Same(line.Topic, context.FollowUp.Topic))
+            .ToList();
+        if (memory.RecentLines.Count == 0)
+            return;
+
+        scene.Append('\n').Append("WHAT ").Append(name.ToUpperInvariant()).Append(" HAS ALREADY SAID TO THE FARMER\n");
+        AppendSaidLines(scene, memory, today, "- Never repeat or rephrase these:");
+        if (subjects.Count > 0)
+        {
+            scene.Append("- Subjects already raised, most recent first. Choose something that isn't among them: ");
+            scene.Append(string.Join("; ", subjects.Select(line => line.Topic + " (" + MemoryRetriever.Ago(today, line.Day) + ")"))).Append(".\n");
+        }
+    }
+
+    /// <summary>The earlier line the villager comes back to this time, when there is one.</summary>
+    private static void AppendFollowUp(StringBuilder scene, DialogueContext context, string name)
+    {
+        SaidLine? earlier = context.FollowUp;
+        if (earlier == null)
+            return;
+
+        scene.Append('\n').Append("PICK UP A THREAD\n");
+        scene.Append("- ").Append(Capitalize(MemoryRetriever.Ago(context.World.Day, earlier.Day))).Append(' ').Append(name).Append(" said to the farmer: \"").Append(earlier.Text.Trim()).Append("\"\n");
+        if (!string.IsNullOrWhiteSpace(earlier.Topic))
+            scene.Append("- That was about: ").Append(earlier.Topic.Trim()).Append(".\n");
+        scene.Append("- This time ").Append(name).Append(" comes back to it: where it stands now, how it turned out, or that it is still on their mind. This takes the place of an ordinary line, and nothing else needs mentioning.\n");
     }
 
     private static void AppendSaidLines(StringBuilder scene, VillagerMemory memory, int today, string heading)

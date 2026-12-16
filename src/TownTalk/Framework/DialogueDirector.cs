@@ -51,6 +51,9 @@ internal sealed partial class DialogueDirector
         public int PreparedTime;
         public string PreparedLocation = "";
         public int QuietUntil;
+
+        /// <summary>The earlier line the prepared line comes back to, if it was asked to pick up a thread.</summary>
+        public SaidLine? FollowUp;
     }
 
     /// <summary>How many requests may be with the API at once.</summary>
@@ -220,7 +223,9 @@ internal sealed partial class DialogueDirector
             return $"There is no personality card for '{npc.Name}'.";
 
         Slot slot = this.GetSlot(npc.Name);
-        LlmRequest request = PromptBuilder.BuildDialogue(this.BuildContext(npc, card, slot, ""));
+        DialogueContext context = this.BuildContext(npc, card, slot, "");
+        context.FollowUp = this.PickFollowUp(npc, slot, context.State);
+        LlmRequest request = PromptBuilder.BuildDialogue(context);
         return string.Join("\n\n----------\n\n", request.System.Select(block => block.Text.TrimEnd()).Append(request.User));
     }
 
@@ -240,8 +245,9 @@ internal sealed partial class DialogueDirector
 
         Slot slot = this.GetSlot(npc.Name);
         DialogueContext context = this.BuildContext(npc, card, slot, "");
+        context.FollowUp = this.PickFollowUp(npc, slot, context.State);
         LlmRequest request = PromptBuilder.BuildDialogue(context);
-        FilterContext filterContext = this.BuildFilterContext(npc, card, context.State);
+        FilterContext filterContext = this.BuildFilterContext(npc, card, context.State, context.FollowUp, forEverydayLine: true);
         string name = npc.Name;
         string model = this.config.Model;
         this.monitor.Log($"Asking {model} for a line from {name}...", LogLevel.Info);
@@ -403,12 +409,40 @@ internal sealed partial class DialogueDirector
         };
     }
 
-    private FilterContext BuildFilterContext(NPC npc, CharacterCard card, VillagerState state)
+    /// <summary>
+    /// Decide whether this line comes back to something the villager said on an earlier day.
+    /// The choice is the same each time the same line is asked for, so a second attempt doesn't
+    /// change course.
+    /// </summary>
+    private SaidLine? PickFollowUp(NPC npc, Slot slot, VillagerState state)
+    {
+        if (state.IsBirthdayToday)
+            return null; // they have their own day to talk about
+
+        double chance = Math.Clamp(this.config.FollowUpChance, 0, 1);
+        return FollowUps.Pick(this.store.Get(npc.Name), Game1.Date.TotalDays, chance, GameStateReader.LineSeed(npc, slot.LinesToday));
+    }
+
+    /// <param name="npc">The villager.</param>
+    /// <param name="card">Their card.</param>
+    /// <param name="state">Where they stand with the farmer.</param>
+    /// <param name="followUp">The earlier line this one was asked to come back to, if any.</param>
+    /// <param name="forEverydayLine">
+    /// Whether the draft is an everyday line, which must stay off subjects raised in the last
+    /// few days. A reaction to a gift is about the gift whatever was said before.
+    /// </param>
+    private FilterContext BuildFilterContext(NPC npc, CharacterCard card, VillagerState state, SaidLine? followUp = null, bool forEverydayLine = false)
     {
         bool isPartner = state.Relationship is RelationshipStatus.Dating or RelationshipStatus.Engaged or RelationshipStatus.Married;
+        VillagerMemory memory = this.store.Get(npc.Name);
+        int today = Game1.Date.TotalDays;
         return new FilterContext
         {
-            RecentLines = this.store.Get(npc.Name).RecentLines.Select(line => line.Text).ToList(),
+            RecentTopics = forEverydayLine
+                ? memory.RecentLines.Where(line => line.Topic.Length > 0 && today - line.Day <= Topics.RestDays).Select(line => line.Topic).ToList()
+                : new List<string>(),
+            FollowUpTopic = followUp?.Topic ?? "",
+            RecentLines = memory.RecentLines.Select(line => line.Text).ToList(),
             GuardedTerms = OutputFilter.GuardedTermsFor(card, state.Hearts, isPartner),
             IsPartner = isPartner,
             MaxCharsPerBox = this.config.MaxCharactersPerBox,
@@ -428,8 +462,9 @@ internal sealed partial class DialogueDirector
         try
         {
             context = this.BuildContext(npc, card, slot, retryReason);
+            context.FollowUp = this.PickFollowUp(npc, slot, context.State);
             request = PromptBuilder.BuildDialogue(context);
-            filterContext = this.BuildFilterContext(npc, card, context.State);
+            filterContext = this.BuildFilterContext(npc, card, context.State, context.FollowUp, forEverydayLine: true);
         }
         catch (Exception ex)
         {
@@ -439,6 +474,7 @@ internal sealed partial class DialogueDirector
         }
 
         slot.State = SlotState.Requesting;
+        slot.FollowUp = context.FollowUp;
         slot.RequestsToday++;
         slot.PreparedTime = Game1.timeOfDay;
         slot.PreparedLocation = Game1.currentLocation?.NameOrUniqueName ?? "";
@@ -572,6 +608,7 @@ internal sealed partial class DialogueDirector
         slot.GameText = "";
         slot.Placed = null;
         slot.Replaced = null;
+        slot.FollowUp = null;
         slot.QuietUntil = Game1.timeOfDay + 200;
     }
 
@@ -727,6 +764,7 @@ internal sealed partial class DialogueDirector
         slot.GameText = "";
         slot.Placed = null;
         slot.Replaced = null;
+        slot.FollowUp = null;
         return true;
     }
 
@@ -757,8 +795,15 @@ internal sealed partial class DialogueDirector
     {
         if (slot.Line != null)
         {
-            this.store.RememberLine(slot.Name, Game1.Date.TotalDays, slot.Line.PlainText);
-            this.monitor.Log($"{slot.Name} said: {slot.Line.PlainText}", LogLevel.Trace);
+            // kept with what it was about, so the villager stays off the subject for a while
+            // and can come back to it on another day
+            int today = Game1.Date.TotalDays;
+            this.store.RememberLine(slot.Name, today, slot.Line.PlainText, slot.Line.Topic, isFollowUp: slot.FollowUp != null);
+            if (slot.FollowUp != null)
+                this.store.MarkFollowedUp(slot.Name, slot.FollowUp, today);
+
+            string about = slot.Line.Topic.Length > 0 ? $" (about: {slot.Line.Topic}{(slot.FollowUp != null ? ", picking up an earlier thread" : "")})" : "";
+            this.monitor.Log($"{slot.Name} said: {slot.Line.PlainText}{about}", LogLevel.Trace);
         }
 
         slot.LinesToday++;
@@ -770,6 +815,7 @@ internal sealed partial class DialogueDirector
         slot.GameText = "";
         slot.Placed = null;
         slot.Replaced = null;
+        slot.FollowUp = null;
 
         // while the farmer reads, start on what the villager says if spoken to again
         this.Consider();

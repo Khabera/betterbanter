@@ -340,6 +340,20 @@ internal sealed class GameStateReader
         }
     }
 
+    /// <summary>
+    /// A number that is the same every time the same line is asked for: this save, this
+    /// villager, this day, and how many lines they have said so far today. Choices that hang on
+    /// chance use it so that a second attempt at a line makes the same choice as the first.
+    /// </summary>
+    public static int LineSeed(NPC npc, int linesSaidToday)
+    {
+        unchecked
+        {
+            int save = (int)(Game1.uniqueIDForThisGame % int.MaxValue);
+            return (save * 397) ^ StableHash(npc.Name) ^ (Game1.Date.TotalDays * 7919) ^ (linesSaidToday * 104729);
+        }
+    }
+
     /// <summary>The names the player chose for themselves and theirs, which a villager may always say.</summary>
     public List<string> ReadPlayerNames()
     {
