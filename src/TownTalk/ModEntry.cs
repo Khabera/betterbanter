@@ -73,6 +73,7 @@ public sealed class ModEntry : Mod
             DirectorModel = this.config.DirectorModel,
             Effort = this.config.Effort,
             UseRefusalFallback = this.config.UseRefusalFallback,
+            LongCache = this.config.LongPromptCache,
             TimeoutSeconds = Math.Clamp(this.config.RequestTimeoutSeconds, 5, 120)
         });
 

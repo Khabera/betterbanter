@@ -82,12 +82,95 @@ public class ClaudeClientTests
         Assert.Equal(2, system.GetArrayLength());
         Assert.Equal("the brief", system[0].GetProperty("text").GetString());
         Assert.Equal("ephemeral", system[0].GetProperty("cache_control").GetProperty("type").GetString());
+        Assert.False(system[0].GetProperty("cache_control").TryGetProperty("ttl", out _));
         Assert.False(system[1].TryGetProperty("cache_control", out _));
 
         JsonElement messages = root.GetProperty("messages");
         Assert.Equal(1, messages.GetArrayLength());
         Assert.Equal("user", messages[0].GetProperty("role").GetString());
         Assert.Equal("the scene", messages[0].GetProperty("content").GetString());
+    }
+
+    private static LlmRequest Layered(params CacheLife[] lives)
+    {
+        var request = new LlmRequest { User = "the scene" };
+        for (int i = 0; i < lives.Length; i++)
+            request.System.Add(new SystemBlock("block " + i, lives[i]));
+        return request;
+    }
+
+    private static List<string> CacheMarks(ClaudeClient client, LlmRequest request)
+    {
+        using JsonDocument body = JsonDocument.Parse(client.BuildBody(request, "claude-opus-5-5"));
+        return body.RootElement.GetProperty("system").EnumerateArray()
+            .Select(block => !block.TryGetProperty("cache_control", out JsonElement mark) ? "none"
+                : mark.TryGetProperty("ttl", out JsonElement ttl) ? ttl.GetString() ?? "" : "5m")
+            .ToList();
+    }
+
+    [Fact]
+    public void A_block_can_be_cached_for_an_hour_or_for_five_minutes()
+    {
+        using var client = Client(new FakeHandler(_ => Json(HttpStatusCode.OK, OkPayload)));
+
+        List<string> marks = CacheMarks(client, Layered(CacheLife.OneHour, CacheLife.OneHour, CacheLife.FiveMinutes, CacheLife.None));
+
+        Assert.Equal(new[] { "1h", "1h", "5m", "none" }, marks);
+    }
+
+    [Fact]
+    public void With_the_long_cache_off_every_marked_block_uses_five_minutes()
+    {
+        using var client = Client(new FakeHandler(_ => Json(HttpStatusCode.OK, OkPayload)), options => options.LongCache = false);
+
+        List<string> marks = CacheMarks(client, Layered(CacheLife.OneHour, CacheLife.OneHour, CacheLife.FiveMinutes));
+
+        Assert.Equal(new[] { "5m", "5m", "5m" }, marks);
+    }
+
+    [Fact]
+    public void An_hour_long_block_after_a_five_minute_one_is_sent_as_five_minutes()
+    {
+        // the API refuses a longer-lived entry behind a shorter-lived one
+        using var client = Client(new FakeHandler(_ => Json(HttpStatusCode.OK, OkPayload)));
+
+        List<string> marks = CacheMarks(client, Layered(CacheLife.FiveMinutes, CacheLife.OneHour));
+
+        Assert.Equal(new[] { "5m", "5m" }, marks);
+    }
+
+    [Fact]
+    public void No_more_than_four_cache_marks_are_sent_and_empty_blocks_are_left_out()
+    {
+        using var client = Client(new FakeHandler(_ => Json(HttpStatusCode.OK, OkPayload)));
+        LlmRequest request = Layered(CacheLife.OneHour, CacheLife.OneHour, CacheLife.OneHour, CacheLife.OneHour, CacheLife.OneHour);
+        request.System.Insert(1, new SystemBlock("", CacheLife.OneHour));
+
+        List<string> marks = CacheMarks(client, request);
+
+        Assert.Equal(new[] { "1h", "1h", "1h", "1h", "none" }, marks);
+    }
+
+    [Fact]
+    public void What_was_written_to_the_cache_is_split_by_how_long_it_is_kept()
+    {
+        LlmResponse response = ClaudeClient.ParseSuccess("""
+            {
+              "id": "msg_2", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+              "content": [ { "type": "text", "text": "mood: neutral\nHm." } ],
+              "stop_reason": "end_turn",
+              "usage": {
+                "input_tokens": 700, "output_tokens": 40,
+                "cache_creation_input_tokens": 3300, "cache_read_input_tokens": 0,
+                "cache_creation": { "ephemeral_5m_input_tokens": 300, "ephemeral_1h_input_tokens": 3000 }
+              }
+            }
+            """);
+
+        Assert.Equal(3300, response.Usage.CacheWriteTokens);
+        Assert.Equal(3000, response.Usage.CacheWriteHourTokens);
+        Assert.Equal(4000, response.Usage.TotalInputTokens);
+        Assert.Equal("0 input tokens read from the prompt cache, 3,300 written to it, 700 sent fresh; 40 output tokens.", response.Usage.Describe());
     }
 
     [Fact]
@@ -351,6 +434,23 @@ public class UsageTrackerTests
         Assert.Contains("2 requests this session (1 failed)", report);
         Assert.Contains("about $6.200", report);
         Assert.Contains("50% came from the prompt cache", report);
+    }
+
+    [Fact]
+    public void An_hour_long_cache_write_is_priced_higher_than_a_five_minute_one()
+    {
+        var tracker = new UsageTracker();
+        tracker.Record(new LlmResponse
+        {
+            Outcome = LlmOutcome.Ok,
+            Model = "claude-opus-5-5",
+            Usage = new LlmUsage { CacheWriteTokens = 2_000_000, CacheWriteHourTokens = 1_000_000 }
+        }, "claude-opus-5-5");
+
+        // $5 per million written for five minutes, $8 per million written for an hour
+        string report = tracker.Describe();
+        Assert.Contains("about $13.000", report);
+        Assert.Contains("2,000,000 were written to it", report);
     }
 
     [Fact]

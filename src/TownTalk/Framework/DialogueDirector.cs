@@ -79,11 +79,13 @@ internal sealed partial class DialogueDirector
     private const int StaleAfterMinutes = 360;
 
     /// <summary>
-    /// How long the API keeps the shared writer's brief cached after a request. Within this
-    /// window requests can run side by side and all read the cache; outside it, one request goes
-    /// first to write the cache so the others don't each pay full price for the same brief.
+    /// How long the API keeps the shared writer's brief cached after a request: an hour with the
+    /// long cache, five minutes without, less a margin. Within this window requests can run side
+    /// by side and all read the cache; outside it, one request goes first to write the cache so
+    /// the others don't each pay full price for the same brief. (An entry can only be read once
+    /// the reply that writes it has begun.)
     /// </summary>
-    private static readonly TimeSpan CacheWarmWindow = TimeSpan.FromSeconds(270);
+    private TimeSpan CacheWarmWindow => this.config.LongPromptCache ? TimeSpan.FromMinutes(55) : TimeSpan.FromSeconds(270);
 
     /// <summary>Marks in the game's own dialogue text that do more than show words.</summary>
     private static readonly string[] CommandMarks =
@@ -293,6 +295,7 @@ internal sealed partial class DialogueDirector
 
                 FilterResult result = this.filter.Check(response.Text, filterContext);
                 this.monitor.Log($"Reply from {response.Model}:\n{response.Text.Trim()}", LogLevel.Info);
+                this.monitor.Log($"Tokens: {response.Usage.Describe()} Run the test again within a few minutes and nearly all of the input should come from the cache.", LogLevel.Info);
                 this.monitor.Log(result.Accepted && result.Line != null
                     ? $"The filter accepted it. In the game {name} would say: {DialogueFormatter.ToGameString(result.Line, this.reader.PortraitCount(npc))}"
                     : $"The filter set it aside: {result.Reason}", LogLevel.Info);
@@ -517,7 +520,7 @@ internal sealed partial class DialogueDirector
         this.inFlight++;
 
         if (this.config.LogPrompts)
-            this.monitor.Log($"Prompt for {npc.Name}:\n{request.System.Last().Text}\n\n{request.User}", LogLevel.Debug);
+            this.monitor.Log($"Prompt for {npc.Name}:\n{PromptBuilder.DescribeVillagerBlocks(request)}\n\n{request.User}", LogLevel.Debug);
 
         string name = npc.Name;
         string model = this.config.Model;
@@ -549,6 +552,8 @@ internal sealed partial class DialogueDirector
     {
         this.inFlight = Math.Max(0, this.inFlight - 1);
         this.usage.Record(response, model);
+        if (response.Usage.TotalInputTokens > 0)
+            this.monitor.Log($"Line for {name}: {response.Usage.Describe()}", this.config.LogPrompts ? LogLevel.Debug : LogLevel.Trace);
 
         if (response.Outcome is LlmOutcome.Ok or LlmOutcome.Truncated or LlmOutcome.Refused)
         {

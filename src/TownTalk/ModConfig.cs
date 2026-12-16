@@ -30,6 +30,15 @@ public sealed class ModConfig
     /// </summary>
     public bool UseRefusalFallback { get; set; } = true;
 
+    /// <summary>
+    /// Keep the shared parts of the prompt (the writer's brief and each villager's card) in the
+    /// API's cache for an hour instead of five minutes. Writing to the hour-long cache costs
+    /// twice the normal input price instead of 1.25 times, and reading from either costs a
+    /// twentieth, so this pays for itself as soon as more than five minutes pass between two
+    /// lines, which in this game is most of the time.
+    /// </summary>
+    public bool LongPromptCache { get; set; } = true;
+
     /// <summary>How long to wait for a reply before giving up and keeping the game's line.</summary>
     public int RequestTimeoutSeconds { get; set; } = 25;
 

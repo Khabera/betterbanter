@@ -105,8 +105,10 @@ public class GiftPromptTests
         Assert.Equal("gift", gift.Purpose);
         Assert.Same(Brief.Dialogue, gift.System[0].Text);
         Assert.True(gift.System[0].CacheBreakpoint);
-        Assert.Equal(line.System[1].Text, gift.System[1].Text);
-        Assert.False(gift.System[1].CacheBreakpoint);
+
+        // block for block the same as an everyday line, so on a shared model either reads what the other cached
+        Assert.Equal(line.System.Select(block => block.Text), gift.System.Select(block => block.Text));
+        Assert.Equal(line.System.Select(block => block.Cache), gift.System.Select(block => block.Cache));
     }
 
     [Fact]

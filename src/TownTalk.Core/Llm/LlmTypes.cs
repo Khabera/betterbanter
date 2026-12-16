@@ -1,21 +1,50 @@
 namespace TownTalk.Core.Llm;
 
+/// <summary>How long the API is asked to keep the prompt cached up to the end of a block.</summary>
+public enum CacheLife
+{
+    /// <summary>No cache breakpoint on this block.</summary>
+    None = 0,
+
+    /// <summary>
+    /// The API's default of five minutes. A write costs 1.25 times the normal input price. It
+    /// suits text that is only asked for again within a few minutes.
+    /// </summary>
+    FiveMinutes,
+
+    /// <summary>
+    /// One hour. A write costs twice the normal input price, so it suits text that keeps being
+    /// asked for with gaps longer than five minutes, as happens between visits to a villager.
+    /// </summary>
+    OneHour
+}
+
 /// <summary>One block of the system prompt.</summary>
 public sealed class SystemBlock
 {
     public SystemBlock(string text, bool cacheBreakpoint = false)
+        : this(text, cacheBreakpoint ? CacheLife.FiveMinutes : CacheLife.None)
+    {
+    }
+
+    public SystemBlock(string text, CacheLife cache)
     {
         this.Text = text;
-        this.CacheBreakpoint = cacheBreakpoint;
+        this.Cache = cache;
     }
 
     public string Text { get; }
 
     /// <summary>
-    /// Whether to ask the API to cache the prompt up to the end of this block. Only set this on
-    /// text that is identical across requests.
+    /// Whether, and for how long, to ask the API to cache the prompt up to the end of this
+    /// block. Only set this on text that is identical across requests. Every read of a cached
+    /// block starts its time over, and a reply reads from the cache at a small fraction of the
+    /// normal input price. Longer-lived blocks must come before shorter-lived ones.
     /// </summary>
-    public bool CacheBreakpoint { get; }
+    public CacheLife Cache { get; }
+
+    /// <summary>Whether the prompt is cached up to the end of this block.</summary>
+    public bool CacheBreakpoint => this.Cache != CacheLife.None;
 }
 
 /// <summary>A request to a language model, independent of which backend serves it.</summary>
@@ -83,11 +112,27 @@ public sealed class LlmUsage
 
     public long OutputTokens { get; set; }
 
-    /// <summary>Input tokens written to the prompt cache.</summary>
+    /// <summary>Input tokens written to the prompt cache, whatever their lifetime.</summary>
     public long CacheWriteTokens { get; set; }
+
+    /// <summary>The part of <see cref="CacheWriteTokens"/> written with a one-hour lifetime, which costs more to write.</summary>
+    public long CacheWriteHourTokens { get; set; }
 
     /// <summary>Input tokens read from the prompt cache.</summary>
     public long CacheReadTokens { get; set; }
+
+    /// <summary>All the input the request carried, however it was billed.</summary>
+    public long TotalInputTokens => this.InputTokens + this.CacheWriteTokens + this.CacheReadTokens;
+
+    /// <summary>
+    /// One line showing where the input came from, for checking that the prompt cache is doing
+    /// its job: a healthy repeat request reads most of its input from the cache.
+    /// </summary>
+    public string Describe()
+    {
+        return $"{this.CacheReadTokens:N0} input tokens read from the prompt cache, {this.CacheWriteTokens:N0} written to it, "
+            + $"{this.InputTokens:N0} sent fresh; {this.OutputTokens:N0} output tokens.";
+    }
 }
 
 /// <summary>The result of a request to a language model.</summary>
