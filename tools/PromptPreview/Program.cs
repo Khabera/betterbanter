@@ -47,7 +47,7 @@ int year = Number("year", 1);
 string season = Option("season", "summer").ToLowerInvariant();
 int seasonIndex = Math.Max(0, Array.IndexOf(new[] { "spring", "summer", "fall", "winter" }, season));
 int today = ((year - 1) * 4 + seasonIndex) * 28 + dayOfMonth - 1;
-string farmer = Option("farmer", "Robin");
+string farmer = Option("farmer", "Rowan");
 
 var samples = new List<string>();
 string sampleFile = Option("samples", "");

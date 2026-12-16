@@ -120,7 +120,8 @@ public sealed class OutputFilter
     private static readonly Regex Money = new(@"\$\s?(\d[\d,]*)", RegexOptions.Compiled);
     private static readonly Regex Percent = new(@"(\d)\s?%", RegexOptions.Compiled);
     private static readonly Regex Spaces = new(@"[ \t]+", RegexOptions.Compiled);
-    private static readonly Regex SpaceBeforePunctuation = new(@"\s+([,.!?;:])", RegexOptions.Compiled);
+    // a stray space before punctuation, but not the space before a trailing-off "..." that opens the next thought
+    private static readonly Regex SpaceBeforePunctuation = new(@"\s+([,!?;:]|\.(?!\.))", RegexOptions.Compiled);
     private static readonly Regex SentenceEnd = new(@"[.!?…][""')\]]*\s", RegexOptions.Compiled);
 
     private readonly LoreRules rules;

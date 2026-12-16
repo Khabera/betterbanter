@@ -101,6 +101,16 @@ public class OutputFilterTests
     }
 
     [Fact]
+    public void Keeps_the_space_before_a_trailing_off_that_opens_a_thought()
+    {
+        // the game's own lines do this constantly ("Hmm. ...I guess so."), and gluing the dots
+        // onto the sentence before reads as a typo
+        Assert.Equal("It gets cold after dark. ...I'll bring a spare.", OutputFilter.Clean("It gets cold after dark. ...I'll bring a spare."));
+        Assert.Equal("Hmm... okay.", OutputFilter.Clean("Hmm... okay ."));
+        Assert.Equal("Wait, what? No!", OutputFilter.Clean("Wait , what ? No !"));
+    }
+
+    [Fact]
     public void Strips_a_speaker_label_and_stage_directions()
     {
         FilterResult result = Filter.Check("Abigail: *sighs* Long day at the shop. (laughs) I mean it.", Context());
