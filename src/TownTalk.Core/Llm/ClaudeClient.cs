@@ -18,6 +18,12 @@ public sealed class ClaudeOptions
     public string SummaryModel { get; set; } = "claude-opus-5-5";
 
     /// <summary>
+    /// The model that writes reactions to gifts. These are short and reused, so a small fast
+    /// model does. Leave empty to use <see cref="Model"/>.
+    /// </summary>
+    public string GiftModel { get; set; } = "claude-haiku-5-5";
+
+    /// <summary>
     /// How much the model deliberates: low, medium, high, xhigh or max. This is the main control
     /// over reply time and cost. Leave empty to send no effort setting, for models that reject it.
     /// </summary>
@@ -118,7 +124,12 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
     /// <summary>The model a request will be sent to.</summary>
     public string ModelFor(LlmRequest request)
     {
-        return request.Purpose == "summary" ? this.options.SummaryModel : this.options.Model;
+        return request.Purpose switch
+        {
+            "summary" => this.options.SummaryModel,
+            "gift" when !string.IsNullOrWhiteSpace(this.options.GiftModel) => this.options.GiftModel.Trim(),
+            _ => this.options.Model
+        };
     }
 
     /// <summary>

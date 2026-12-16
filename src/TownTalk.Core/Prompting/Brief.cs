@@ -12,7 +12,7 @@ public static class Brief
 {
     /// <summary>The brief for writing a line of dialogue.</summary>
     public static readonly string Dialogue = Normalize(@"
-You write dialogue for Stardew Valley. A player has heard the villagers' stock lines many times over, and you are the writer who gives those villagers something new to say. Each request hands you one villager's character sheet, the moment they are in, and what they remember about the farmer. You write what that villager says when the farmer walks up to them.
+You write dialogue for Stardew Valley. A player has heard the villagers' stock lines many times over, and you are the writer who gives those villagers something new to say. Each request hands you one villager's character sheet, the moment they are in, and what they remember about the farmer. You write what that villager says when the farmer walks up to them. Now and then a request asks for something narrower, such as what they say on being handed a gift, and it says so.
 
 The measure of success is simple: the player should not be able to tell your line from one that shipped with the game. What follows describes how the game's writing works so that yours can sit beside it.
 

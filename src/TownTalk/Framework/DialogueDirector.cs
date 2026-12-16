@@ -20,7 +20,7 @@ namespace TownTalk.Framework;
 /// have had them say. The game's own code shows the line, so friendship, quests and gifts all
 /// behave as they always do.
 /// </summary>
-internal sealed class DialogueDirector
+internal sealed partial class DialogueDirector
 {
     private enum SlotState
     {
@@ -126,6 +126,7 @@ internal sealed class DialogueDirector
         this.warnedBudget = false;
         this.consecutiveFailures = 0;
         this.pausedUntilUtc = DateTime.MinValue;
+        this.ResetGifts();
     }
 
     /// <summary>Start a new day with a clean slate. The game has rebuilt every villager's dialogue overnight.</summary>
@@ -139,6 +140,7 @@ internal sealed class DialogueDirector
     {
         this.generation++;
         this.slots.Clear();
+        this.RemovePlacedGifts();
     }
 
     /// <summary>Called on every game tick while a save is loaded.</summary>
@@ -164,8 +166,12 @@ internal sealed class DialogueDirector
                 this.OnLineShown(shown);
         }
 
+        this.NoticeGiftReaction();
+
         if (ticks % 30 == 0)
             this.Maintain();
+        if (ticks % 15 == 0)
+            this.ConsiderGifts(ticks);
     }
 
     /// <summary>
@@ -282,6 +288,8 @@ internal sealed class DialogueDirector
         if (waiting.Count > 0)
             lines.Add($"Lines waiting to be heard: {string.Join(", ", waiting)}.");
 
+        lines.Add(this.DescribeGifts());
+
         return string.Join("\n", lines);
     }
 
@@ -325,7 +333,8 @@ internal sealed class DialogueDirector
         return true;
     }
 
-    private bool CanWork()
+    /// <summary>Whether the mod is in a state to ask for anything at all right now.</summary>
+    private bool IsRunning()
     {
         if (!this.config.Enabled || this.disabled || !Context.IsWorldReady)
             return false;
@@ -333,7 +342,13 @@ internal sealed class DialogueDirector
         if (!this.client.IsConfigured)
             return false; // the mod says so once when the game starts
 
-        if (Game1.eventUp || Game1.isFestival() || DateTime.UtcNow < this.pausedUntilUtc)
+        return !Game1.eventUp && !Game1.isFestival() && DateTime.UtcNow >= this.pausedUntilUtc;
+    }
+
+    /// <summary>Whether a new everyday line may be asked for.</summary>
+    private bool CanWork()
+    {
+        if (!this.IsRunning())
             return false;
 
         if (this.requestsToday >= this.config.MaxRequestsPerDay)

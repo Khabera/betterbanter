@@ -21,7 +21,7 @@ public sealed class SystemBlock
 /// <summary>A request to a language model, independent of which backend serves it.</summary>
 public sealed class LlmRequest
 {
-    /// <summary>What the request is for ("dialogue" or "summary"). Used for logging and usage totals.</summary>
+    /// <summary>What the request is for: "dialogue", "gift" or "summary". It decides which model is used.</summary>
     public string Purpose { get; set; } = "dialogue";
 
     /// <summary>System prompt blocks, most stable first.</summary>

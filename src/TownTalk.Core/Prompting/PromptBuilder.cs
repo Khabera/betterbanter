@@ -54,6 +54,26 @@ public static class PromptBuilder
         };
     }
 
+    /// <summary>
+    /// Build the request for what a villager says on being handed a gift. The line is kept and
+    /// said again whenever the farmer brings the same thing that season, so the prompt leaves
+    /// out everything that belongs to one particular day.
+    /// </summary>
+    public static LlmRequest BuildGiftReaction(DialogueContext context, GiftInfo gift)
+    {
+        return new LlmRequest
+        {
+            Purpose = "gift",
+            System = new List<SystemBlock>
+            {
+                new(Brief.Dialogue, cacheBreakpoint: true),
+                new(RenderCharacterSheet(context.Card, context.Facts, context.SampleLines))
+            },
+            User = RenderGiftScene(context, gift),
+            MaxTokens = 3000
+        };
+    }
+
     /// <summary>Build the request for a villager's nightly impression of the farmer.</summary>
     /// <param name="card">The villager's card.</param>
     /// <param name="facts">Facts read from the game.</param>
@@ -197,17 +217,7 @@ public static class PromptBuilder
         }
 
         // the two of them
-        scene.Append('\n').Append(name.ToUpperInvariant()).Append(" AND THE FARMER\n");
-        scene.Append("- The farmer is ").Append(world.FarmerName);
-        if (!string.IsNullOrWhiteSpace(world.FarmerGender))
-            scene.Append(", a ").Append(world.FarmerGender);
-        if (!string.IsNullOrWhiteSpace(world.FarmName))
-            scene.Append(", who runs ").Append(world.FarmName).Append(" Farm");
-        scene.Append(".\n");
-        scene.Append("- Where they stand: ").Append(DescribeCloseness(state)).Append('\n');
-
-        if (!string.IsNullOrWhiteSpace(world.FarmerSpouse) && !string.Equals(world.FarmerSpouse, card.Name, StringComparison.OrdinalIgnoreCase))
-            scene.Append("- The farmer's partner is ").Append(world.FarmerSpouse).Append(", as the whole town knows.\n");
+        AppendFarmer(scene, context, name);
 
         if (state.LinesSaidToday > 0)
             scene.Append("- The farmer already stopped to talk today and has come back. No greeting this time: say something new, as if another thought has crossed ").Append(name).Append("'s mind.\n");
@@ -230,10 +240,69 @@ public static class PromptBuilder
             scene.Append("An earlier draft was set aside because ").Append(context.RetryReason.TrimEnd('.')).Append(". Write a different line that avoids this.\n");
 
         scene.Append("Write what ").Append(name).Append(" says now.");
-        if (!string.IsNullOrWhiteSpace(world.Language) && !string.Equals(world.Language, "English", StringComparison.OrdinalIgnoreCase))
-            scene.Append(" Write the dialogue in ").Append(world.Language).Append(", the language this player's game is set to. Keep the mood line in English.");
+        AppendLanguage(scene, world);
 
         return scene.ToString();
+    }
+
+    /// <summary>Render the scene for a reaction to a gift.</summary>
+    public static string RenderGiftScene(DialogueContext context, GiftInfo gift)
+    {
+        CharacterCard card = context.Card;
+        WorldSnapshot world = context.World;
+        VillagerState state = context.State;
+        VillagerMemory memory = context.Memory;
+        string name = DisplayName(card, context.Facts);
+        string item = string.IsNullOrWhiteSpace(gift.Name) ? "the gift" : gift.Name.Trim();
+        var scene = new StringBuilder();
+
+        scene.Append("THE GIFT\n");
+        scene.Append("- The farmer has just handed ").Append(name).Append(" a gift: ").Append(item);
+        if (!string.IsNullOrWhiteSpace(gift.Category))
+            scene.Append(" (").Append(gift.Category.Trim().ToLowerInvariant()).Append(')');
+        scene.Append(".\n");
+        if (!string.IsNullOrWhiteSpace(gift.Description))
+            scene.Append("- What it is: ").Append(gift.Description.Trim()).Append('\n');
+        scene.Append("- How ").Append(name).Append(" feels about it: ").Append(DescribeTaste(gift.Taste)).Append('\n');
+        if (!string.IsNullOrWhiteSpace(gift.StockLine))
+            scene.Append("- The game's stock line for a gift ").Append(name).Append(" feels this way about: \"")
+                .Append(gift.StockLine.Trim().Replace("{farmer}", string.IsNullOrWhiteSpace(world.FarmerName) ? "you" : world.FarmerName))
+                .Append("\" React about that strongly, in new words.\n");
+        if (state.IsBirthdayToday)
+            scene.Append("- Today is ").Append(name).Append("'s birthday, and this is a birthday present.\n");
+        scene.Append("- The season is ").Append(world.Season).Append(", year ").Append(world.Year).Append(".\n");
+
+        AppendFarmer(scene, context, name);
+        AppendSecrets(scene, card, state);
+
+        scene.Append('\n').Append("WHAT ").Append(name.ToUpperInvariant()).Append(" REMEMBERS\n");
+        scene.Append("- Overall impression of the farmer: ");
+        scene.Append(string.IsNullOrWhiteSpace(memory.Summary) ? "none yet." : memory.Summary.Trim()).Append('\n');
+        AppendSaidLines(scene, memory, world.Day, "- Already said to the farmer. Never repeat or rephrase these:");
+
+        scene.Append('\n');
+        if (!string.IsNullOrWhiteSpace(context.RetryReason))
+            scene.Append("An earlier draft was set aside because ").Append(context.RetryReason.TrimEnd('.')).Append(". Write a different line that avoids this.\n");
+
+        scene.Append("Write what ").Append(name).Append(" says on being handed the ").Append(item).Append(". ");
+        scene.Append(name).Append(" will say this same line whenever the farmer brings the same thing again this season, so keep it to the gift and to ")
+            .Append(name).Append(". Leave out the hour, the weather, the day of the week, where they are standing, who else is around, and any earlier gift or conversation. One dialogue box.");
+        AppendLanguage(scene, world);
+
+        return scene.ToString();
+    }
+
+    /// <summary>Describe how a villager feels about a gift, as the writer needs to hear it.</summary>
+    public static string DescribeTaste(string taste)
+    {
+        return taste switch
+        {
+            GiftTaste.Love => "Loves it. It is a favorite, and that shows.",
+            GiftTaste.Like => "Likes it. A good present, gladly taken.",
+            GiftTaste.Dislike => "Doesn't like it, and isn't good at hiding that.",
+            GiftTaste.Hate => "Can't stand it, and isn't pleased to be handed it.",
+            _ => "No strong feelings either way. Takes it politely."
+        };
     }
 
     /// <summary>The meaningful words of the current scene, used to decide which memories it brings to mind.</summary>
@@ -361,13 +430,42 @@ public static class PromptBuilder
                 scene.Append("  - ").Append(MemoryRetriever.Ago(world.Day, item.Day)).Append(": ").Append(item.Text.Trim()).Append('\n');
         }
 
+        AppendSaidLines(scene, memory, world.Day, "- Already said to the farmer. Never repeat or rephrase these, and pick a different subject:");
+    }
+
+    private static void AppendSaidLines(StringBuilder scene, VillagerMemory memory, int today, string heading)
+    {
         var said = memory.RecentLines.Skip(Math.Max(0, memory.RecentLines.Count - 6)).ToList();
-        if (said.Count > 0)
-        {
-            scene.Append("- Already said to the farmer. Never repeat or rephrase these, and pick a different subject:\n");
-            foreach (SaidLine line in said)
-                scene.Append("  - ").Append(MemoryRetriever.Ago(world.Day, line.Day)).Append(": \"").Append(line.Text.Trim()).Append("\"\n");
-        }
+        if (said.Count == 0)
+            return;
+
+        scene.Append(heading).Append('\n');
+        foreach (SaidLine line in said)
+            scene.Append("  - ").Append(MemoryRetriever.Ago(today, line.Day)).Append(": \"").Append(line.Text.Trim()).Append("\"\n");
+    }
+
+    /// <summary>Who the farmer is and where the two of them stand.</summary>
+    private static void AppendFarmer(StringBuilder scene, DialogueContext context, string name)
+    {
+        WorldSnapshot world = context.World;
+
+        scene.Append('\n').Append(name.ToUpperInvariant()).Append(" AND THE FARMER\n");
+        scene.Append("- The farmer is ").Append(world.FarmerName);
+        if (!string.IsNullOrWhiteSpace(world.FarmerGender))
+            scene.Append(", a ").Append(world.FarmerGender);
+        if (!string.IsNullOrWhiteSpace(world.FarmName))
+            scene.Append(", who runs ").Append(world.FarmName).Append(" Farm");
+        scene.Append(".\n");
+        scene.Append("- Where they stand: ").Append(DescribeCloseness(context.State)).Append('\n');
+
+        if (!string.IsNullOrWhiteSpace(world.FarmerSpouse) && !string.Equals(world.FarmerSpouse, context.Card.Name, StringComparison.OrdinalIgnoreCase))
+            scene.Append("- The farmer's partner is ").Append(world.FarmerSpouse).Append(", as the whole town knows.\n");
+    }
+
+    private static void AppendLanguage(StringBuilder scene, WorldSnapshot world)
+    {
+        if (!string.IsNullOrWhiteSpace(world.Language) && !string.Equals(world.Language, "English", StringComparison.OrdinalIgnoreCase))
+            scene.Append(" Write the dialogue in ").Append(world.Language).Append(", the language this player's game is set to. Keep the mood line in English.");
     }
 
     private static string DisplayName(CharacterCard card, VillagerFacts facts)

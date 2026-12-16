@@ -150,6 +150,37 @@ public class ClaudeClientTests
     }
 
     [Fact]
+    public async Task Gift_reactions_go_to_the_gift_model_and_everything_else_stays_put()
+    {
+        var handler = new FakeHandler(_ => Json(HttpStatusCode.OK, OkPayload));
+        using var client = Client(handler);
+
+        await client.CompleteAsync(Request("gift"), CancellationToken.None);
+        using (JsonDocument gift = JsonDocument.Parse(handler.LastBody))
+        {
+            Assert.Equal("claude-haiku-5-5", gift.RootElement.GetProperty("model").GetString());
+            Assert.False(gift.RootElement.TryGetProperty("fallbacks", out _)); // Haiku has no server-side fallback
+        }
+        Assert.False(handler.LastRequest!.Headers.Contains("anthropic-beta"));
+
+        await client.CompleteAsync(Request("dialogue"), CancellationToken.None);
+        using (JsonDocument line = JsonDocument.Parse(handler.LastBody))
+            Assert.Equal("claude-opus-5-5", line.RootElement.GetProperty("model").GetString());
+    }
+
+    [Fact]
+    public async Task An_empty_gift_model_falls_back_to_the_dialogue_model()
+    {
+        var handler = new FakeHandler(_ => Json(HttpStatusCode.OK, OkPayload));
+        using var client = Client(handler, o => o.GiftModel = " ");
+
+        await client.CompleteAsync(Request("gift"), CancellationToken.None);
+
+        using JsonDocument body = JsonDocument.Parse(handler.LastBody);
+        Assert.Equal("claude-opus-5-5", body.RootElement.GetProperty("model").GetString());
+    }
+
+    [Fact]
     public async Task Summaries_go_to_the_summary_model()
     {
         var handler = new FakeHandler(_ => Json(HttpStatusCode.OK, OkPayload));

@@ -66,6 +66,7 @@ public sealed class ModEntry : Mod
             ApiKey = this.config.ApiKey,
             Model = this.config.Model,
             SummaryModel = this.config.SummaryModel,
+            GiftModel = this.config.GiftModel,
             Effort = this.config.Effort,
             UseRefusalFallback = this.config.UseRefusalFallback,
             TimeoutSeconds = Math.Clamp(this.config.RequestTimeoutSeconds, 5, 120)
@@ -90,6 +91,7 @@ public sealed class ModEntry : Mod
         helper.ConsoleCommands.Add("towntalk_status", "Shows what TownTalk is doing, how many requests it has made, and roughly what they cost.", this.OnStatusCommand);
         helper.ConsoleCommands.Add("towntalk_prompt", "Prints the full prompt TownTalk would send for a villager right now, without sending it.\n\nUsage: towntalk_prompt <villager>", this.OnPromptCommand);
         helper.ConsoleCommands.Add("towntalk_test", "Asks Claude for a line from a villager and prints the reply here, without showing it in the game. Costs one request.\n\nUsage: towntalk_test <villager>", this.OnTestCommand);
+        helper.ConsoleCommands.Add("towntalk_gift", "Asks Claude how a villager reacts to being handed the item you're holding and prints the reply here. The item isn't given and the reaction isn't kept. Costs one request. Add \"prompt\" to print the prompt instead of sending it.\n\nUsage: towntalk_gift <villager> [prompt]", this.OnGiftCommand);
         helper.ConsoleCommands.Add("towntalk_forget", "Wipes what a villager remembers about the farmer. Takes effect in the save the next time the game saves.\n\nUsage: towntalk_forget <villager>", this.OnForgetCommand);
     }
 
@@ -287,7 +289,7 @@ public sealed class ModEntry : Mod
 
     private void OnStatusCommand(string command, string[] args)
     {
-        this.Monitor.Log($"{this.cards.Count} personality cards loaded. Dialogue model: {this.config.Model}. Summary model: {this.config.SummaryModel}.", LogLevel.Info);
+        this.Monitor.Log($"{this.cards.Count} personality cards loaded. Dialogue model: {this.config.Model}. Summary model: {this.config.SummaryModel}. Gift model: {(string.IsNullOrWhiteSpace(this.config.GiftModel) ? this.config.Model : this.config.GiftModel.Trim())}.", LogLevel.Info);
         this.Monitor.Log(this.director.Describe(), LogLevel.Info);
         this.Monitor.Log(this.usage.Describe(), LogLevel.Info);
         if (this.active)
@@ -306,6 +308,19 @@ public sealed class ModEntry : Mod
         NPC? npc = this.FindVillager(args);
         if (npc != null)
             this.director.RunTest(npc);
+    }
+
+    private void OnGiftCommand(string command, string[] args)
+    {
+        bool promptOnly = args.Length > 1 && args[^1].Equals("prompt", StringComparison.OrdinalIgnoreCase);
+        NPC? npc = this.FindVillager(promptOnly ? args[..^1] : args);
+        if (npc == null)
+            return;
+
+        if (promptOnly)
+            this.Monitor.Log("\n" + this.director.PreviewGiftPrompt(npc), LogLevel.Info);
+        else
+            this.director.RunGiftTest(npc);
     }
 
     private void OnForgetCommand(string command, string[] args)

@@ -7,6 +7,7 @@ using StardewValley.TokenizableStrings;
 using TownTalk.Core.Characters;
 using TownTalk.Core.Memory;
 using TownTalk.Core.World;
+using SObject = StardewValley.Object;
 
 namespace TownTalk.Framework;
 
@@ -193,6 +194,150 @@ internal sealed class GameStateReader
 
         this.sampleCache[npc.Name] = lines;
         return lines;
+    }
+
+    /// <summary>
+    /// Describe the item the farmer is holding as a gift for a villager, or return null when the
+    /// game would not take it from the farmer as an ordinary gift right now. The checks follow
+    /// the game's own, so a reaction is only prepared when one could actually be shown.
+    /// </summary>
+    public GiftInfo? ReadGift(NPC npc, SObject item)
+    {
+        Farmer player = Game1.player;
+        string id = item.QualifiedItemId;
+
+        // items the game treats as something other than a gift: a movie ticket, a bouquet, a
+        // wilted bouquet, a mermaid's pendant, and whatever asks this villager to move in
+        if (id is "(O)809" or "(O)458" or "(O)277" or "(O)460")
+            return null;
+        if (item.HasContextTag(ItemContextTagManager.SanitizeContextTag("propose_roommate_" + npc.Name)))
+            return null;
+
+        player.friendshipData.TryGetValue(npc.Name, out Friendship? friendship);
+        var opportunity = new GiftOpportunity
+        {
+            VillagerTakesGifts = npc.CanReceiveGifts() && Game1.NPCGiftTastes.ContainsKey(npc.Name),
+            ItemCanBeGifted = item.canBeGivenAsGift() && !ItemContextTagManager.HasBaseTag(id, "not_giftable"),
+            HasMet = friendship != null,
+            Divorced = friendship?.IsDivorced() ?? false,
+            GiftsToday = friendship?.GiftsToday ?? 0,
+            GiftsThisWeek = friendship?.GiftsThisWeek ?? 0,
+            IsSpouse = player.spouse == npc.Name,
+            IsBirthday = npc.isBirthday(),
+            IgnoresLimits = id == "(O)StardropTea"
+        };
+        if (!GiftRules.IsPossible(opportunity))
+            return null;
+
+        // moments when the game answers a gift with something other than the villager's words
+        if (Game1.IsGreenRainingHere() && Game1.year == 1 && !npc.isMarried())
+            return null;
+        if (!player.canUnderstandDwarves && npc.SpeaksDwarvish())
+            return null;
+
+        Dictionary<string, string>? sheet = npc.Dialogue;
+        if (sheet != null)
+        {
+            foreach (string topic in player.activeDialogueEvents.Keys)
+            {
+                if (topic.Contains("dumped") && sheet.ContainsKey(topic))
+                    return null;
+            }
+            if (HasLineFor(sheet, "RejectItem_", item))
+                return null;
+        }
+
+        return this.DescribeGift(npc, item);
+    }
+
+    /// <summary>Describe an item as a gift for a villager, whether or not the game would take it right now.</summary>
+    public GiftInfo DescribeGift(NPC npc, SObject item)
+    {
+        string taste = npc.getGiftTasteForThisItem(item) switch
+        {
+            0 or 7 => GiftTaste.Love,
+            2 => GiftTaste.Like,
+            4 => GiftTaste.Dislike,
+            6 => GiftTaste.Hate,
+            _ => GiftTaste.Neutral
+        };
+
+        string description = "";
+        string category = "";
+        try
+        {
+            description = ItemRegistry.GetData(item.QualifiedItemId)?.Description ?? "";
+            category = item.getCategoryName() ?? "";
+        }
+        catch (Exception)
+        {
+            // the name and the taste are enough to write from
+        }
+
+        return new GiftInfo
+        {
+            ItemId = item.QualifiedItemId,
+            Name = item.DisplayName ?? item.Name ?? "",
+            Description = string.Join(" ", description.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries)),
+            Category = category.Trim(),
+            Taste = taste,
+            StockLine = ReadStockGiftLine(npc.Name, taste)
+        };
+    }
+
+    /// <summary>The dialogue key the game looks up first for a villager's reaction to an item.</summary>
+    public static string GiftKey(SObject item, bool birthday)
+    {
+        return GiftKeyPrefix(birthday) + item.QualifiedItemId;
+    }
+
+    /// <summary>The start of the dialogue keys the game looks up for a reaction to a gift.</summary>
+    public static string GiftKeyPrefix(bool birthday)
+    {
+        return birthday ? "AcceptBirthdayGift_" : "AcceptGift_";
+    }
+
+    /// <summary>
+    /// Whether a villager's dialogue has a line written for this item in particular, or for one
+    /// of the kinds of thing it is, under keys that start with the prefix.
+    /// </summary>
+    public static bool HasLineFor(Dictionary<string, string> sheet, string prefix, SObject item)
+    {
+        if (sheet.ContainsKey(prefix + item.QualifiedItemId))
+            return true;
+
+        foreach (string tag in item.GetContextTags())
+        {
+            if (sheet.ContainsKey(prefix + tag))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>What the game itself has a villager say for a gift they feel this way about.</summary>
+    private static string ReadStockGiftLine(string npcName, string taste)
+    {
+        try
+        {
+            if (!Game1.NPCGiftTastes.TryGetValue(npcName, out string? raw) || string.IsNullOrWhiteSpace(raw))
+                return "";
+
+            // the entry reads "love text/love ids/like text/like ids/dislike text/.../neutral text/..."
+            int index = taste switch
+            {
+                GiftTaste.Love => 0,
+                GiftTaste.Like => 2,
+                GiftTaste.Dislike => 4,
+                GiftTaste.Hate => 6,
+                _ => 8
+            };
+            string[] fields = raw.Split('/');
+            return index < fields.Length ? CanonLines.Clean(fields[index], Game1.player.IsMale) ?? "" : "";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
     }
 
     /// <summary>The names the player chose for themselves and theirs, which a villager may always say.</summary>

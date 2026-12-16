@@ -2,7 +2,7 @@
 
 TownTalk is a Stardew Valley mod that gives the villagers something new to say. Each villager keeps a memory of what has happened between them and the farmer, knows what kind of day it is in the valley, and speaks in their own voice. The lines are written by Claude through the Claude API and are shaped to sit beside the game's own writing, so a line from Shane on a wet Tuesday evening in the saloon reads like Shane and not like a chatbot.
 
-The mod never takes anything away from the game. When a new line is ready it stands in for the villager's ordinary line of the day; when it isn't, or when the API is slow, unreachable or declines, the villager says exactly what the game would have had them say. Questions, quest dialogue, gift reactions, festival lines and every heart event stay as ConcernedApe wrote them.
+The mod never takes anything away from the game. When a new line is ready it stands in for the villager's ordinary line of the day; when it isn't, or when the API is slow, unreachable or declines, the villager says exactly what the game would have had them say. Questions, quest dialogue, festival lines and every heart event stay as ConcernedApe wrote them.
 
 ## How it works
 
@@ -11,6 +11,8 @@ When the farmer comes within about twenty tiles of a villager, the mod prepares 
 Each request to Claude is built from three parts. The first is a writer's brief that describes how Stardew dialogue works and which habits give a generated line away; it is identical for every villager and every request, so the API caches it. The second is the villager's character sheet: a personality card from this repository, plus their birthday and favourite gifts and a handful of their real lines, all read from your own copy of the game. The third is the moment itself: the date and hour, the weather and tomorrow's forecast, a festival today or tomorrow, where the villager is standing and who else is there, how close they are to the farmer, what has changed around town, and what the villager remembers.
 
 Memory is an event log with a summary on top. During the day the mod notes what a villager would remember: the first meeting, gifts and how they landed, conversations, friendship deepening or souring, dating, engagement, marriage and divorce, favours done through the notice board, and the cutscenes the farmer shares with them (including what the villager said). When the day ends, Claude rewrites each affected villager's overall impression of the farmer in a few sentences, so that a villager's sense of the farmer survives for years without the prompt growing. For each line, the mod picks the handful of memories that matter most right now, weighing how important they were, how recent they are, whether today's scene brings them to mind, and whether it is the anniversary of something. Town-wide changes such as the bus being repaired or the Community Center reopening are remembered once and known to everyone.
+
+Villagers also react in new words when you hand them a gift. While you stand near a villager holding something they could be given, the mod prepares what they would say on receiving it and puts it where the game looks for a line written for that item. The game then shows it itself at the moment of the gift, with the friendship change exactly as it always is. Three things keep this cheap. A reaction is only prepared when the game would accept the gift, so a villager who has had today's gift or the week's two costs nothing. Each reaction is kept in the villager's memory file and said again whenever you bring them the same thing during the rest of that season. And reactions are written by Claude Haiku 5.5, a small model, while everyday lines stay on the main one. Where the game or another mod already has a line for a particular item, that line is left alone, and if a reaction isn't ready in time you get the game's stock one.
 
 Every reply passes through a filter before it can reach the game. The filter strips anything the game's dialogue parser would treat as a command, removes stage directions and speaker labels, and throws the line out if it runs long, mentions the real world, breaks the fourth wall, uses language too strong for the game, repeats something the villager said recently, or touches a secret the villager is still keeping. A rejected draft is retried once with the reason attached, and after that the game's line stands. Each personality card lists the things a villager only shares at a given heart level; until then the writer is told only the topic to steer around, never the secret itself.
 
@@ -49,23 +51,28 @@ Settings live in `config.json` and take effect the next time the game starts.
 | `MaxNearbyVillagers` | `4` | How many of the nearest villagers have a line prepared at once. |
 | `NearbyTiles` | `20` | How close a villager must be before a line is prepared. |
 | `MaxRequestsPerDay` | `60` | A ceiling on dialogue requests per in-game day. Once reached, villagers use the game's lines until morning. |
+| `GiftReactions` | `true` | Has villagers react in new words when handed a gift. |
+| `GiftModel` | `claude-haiku-5-5` | The model that writes gift reactions. Empty means use `Model`. |
+| `MaxGiftReactionsPerDay` | `30` | A ceiling on new gift reactions per in-game day, counted apart from `MaxRequestsPerDay`. Reactions already written this season don't count. |
 | `MaxCharactersPerBox` | `220` | The longest a single dialogue box may run. |
 | `KeepGameLines` | `false` | When true, a villager says the game's line first and the new line when spoken to again. |
 | `NightlySummaries` | `true` | Rewrites each villager's impression of the farmer at day's end. |
 | `TalkForVillagersWithoutCards` | `false` | Also writes for villagers with no card, such as ones added by other mods, using only their existing dialogue for voice. |
 | `LogPrompts` | `false` | Writes every prompt and reply to the SMAPI log. |
 
-Four commands are available in the SMAPI console. `towntalk_status` shows whether the mod is running, how many requests it has used today, and the session's token use and cost. `towntalk_prompt <villager>` prints the full prompt that would be sent for a villager right now, without sending it. `towntalk_test <villager>` sends one request and prints the result without showing it in the game. `towntalk_forget <villager>` wipes what a villager remembers about the farmer.
+Five commands are available in the SMAPI console. `towntalk_status` shows whether the mod is running, how many requests it has used today, and the session's token use and cost. `towntalk_prompt <villager>` prints the full prompt that would be sent for a villager right now, without sending it. `towntalk_test <villager>` sends one request and prints the result without showing it in the game. `towntalk_gift <villager>` asks how a villager would react to the item you are holding and prints the reply, without giving the item or keeping the reaction; add `prompt` to print the prompt instead of sending it. `towntalk_forget <villager>` wipes what a villager remembers about the farmer, including the gift reactions written for them.
 
 ## What it costs
 
 With the default model, one line costs somewhere around three quarters of a cent to one cent: about a thousand uncached input tokens for the character sheet and the scene, the cached brief at a twentieth of the normal input price, and a few hundred output tokens. That figure is an estimate from list prices and token counts, not a measurement. A day in which the mod prepares twenty-five lines comes to roughly a quarter of a dollar, and the default ceiling of sixty requests bounds a single in-game day at about sixty cents, with up to twelve nightly impressions on top. Lines are prepared for villagers you walk near whether or not you stop to talk, which is what makes them instant when you do; `MaxNearbyVillagers`, `MaxLinesPerVillagerPerDay` and `MaxRequestsPerDay` are the levers if you want to spend less, and switching `Model` to `claude-sonnet-5-5` halves the price per line.
 
+A gift reaction costs far less, somewhere around a thirtieth of a cent at Haiku 5.5's list prices, and it is paid once per villager and item each season. The default ceiling of thirty new reactions a day keeps that part of the bill to about a cent a day at most. This is an estimate too.
+
 `towntalk_status` in the SMAPI console reports the real numbers for your session: requests made, tokens used, the share of input served from the prompt cache, and the cost at list prices.
 
 ## Memory files
 
-Memories are kept as plain JSON in `Mods/TownTalk/memories/<save name>/`, one file per villager and one for the town. They are meant to be read, and can be edited or deleted while the game is closed.
+Memories are kept as plain JSON in `Mods/TownTalk/memories/<save name>/`, one file per villager and one for the town. They are meant to be read, and can be edited or deleted while the game is closed. A villager's file also holds the gift reactions written for them this season, each with the item, the season and the words, so you can read or reword those too.
 
 The game only saves overnight, so the mod only writes memories when the game saves. If you quit without sleeping, the day is lost from both the save and the villagers' memories, and they stay in step. Loading an older copy of a save winds memory back to match it: anything dated on or after the day the save opens on is dropped.
 
@@ -79,11 +86,11 @@ The writer's brief is in `src/TownTalk.Core/Prompting/Brief.cs`. It is the part 
 
 The filter's word lists have built-in defaults. To replace them, create `assets/lore.json` beside the cards with any of three arrays: `realWorldTerms`, `outOfWorldPhrases` and `strongLanguage`.
 
-To try changes without starting the game, `dotnet run --project tools/PromptPreview -- Shane --hearts 6 --weather raining --location "The Stardrop Saloon" --time 1900` prints the complete prompt for a made-up scene, and adding `--send 5` asks Claude for five lines and shows each one alongside the filter's verdict.
+To try changes without starting the game, `dotnet run --project tools/PromptPreview -- Shane --hearts 6 --weather raining --location "The Stardrop Saloon" --time 1900` prints the complete prompt for a made-up scene, and adding `--send 5` asks Claude for five lines and shows each one alongside the filter's verdict. Adding `--gift Amethyst --taste love` shows the prompt for a gift reaction instead.
 
 ## What has been checked and what hasn't
 
-The core library, which holds memory, retrieval, the prompt, the filter and the API client, has no dependency on the game. It compiles cleanly and is covered by 145 unit tests, which run with `dotnet test tests/TownTalk.Core.Tests` and don't need the game installed.
+The core library, which holds memory, retrieval, the prompt, the filter and the API client, has no dependency on the game. It compiles cleanly and is covered by 177 unit tests, which run with `dotnet test tests/TownTalk.Core.Tests` and don't need the game installed.
 
 The mod layer, which reads the game's state and places lines into dialogue, was written without access to a copy of the game. It has been type-checked against the decompiled source of Stardew Valley 1.6 and the source of SMAPI with no errors, and its behaviour follows a close reading of the game's dialogue code, but it has not yet been compiled by the real mod build or run in the game. No request has been sent to the live API from this code either, so the first `towntalk_test` is the first real one. Expect the first play session to turn up things to adjust.
 

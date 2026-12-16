@@ -48,6 +48,22 @@ public sealed class ModConfig
     /// <summary>The most dialogue requests the mod will send in one in-game day. A spending cap.</summary>
     public int MaxRequestsPerDay { get; set; } = 60;
 
+    /// <summary>
+    /// Have villagers react in new words when you hand them a gift. A reaction is only written
+    /// when the game would accept the gift, and it is kept and said again whenever you bring
+    /// that villager the same thing during the rest of the season.
+    /// </summary>
+    public bool GiftReactions { get; set; } = true;
+
+    /// <summary>
+    /// The model that writes reactions to gifts. They are short and reused, so the small, fast
+    /// model does. Leave this empty to use the same model as everyday lines.
+    /// </summary>
+    public string GiftModel { get; set; } = "claude-haiku-5-5";
+
+    /// <summary>The most gift reactions the mod will ask for in one in-game day. Counted apart from MaxRequestsPerDay.</summary>
+    public int MaxGiftReactionsPerDay { get; set; } = 30;
+
     /// <summary>The longest a single dialogue box may run, in characters.</summary>
     public int MaxCharactersPerBox { get; set; } = 220;
 

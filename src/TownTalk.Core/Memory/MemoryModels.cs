@@ -52,6 +52,40 @@ public sealed class SaidLine
     public string Text { get; set; } = "";
 }
 
+/// <summary>
+/// What a villager says on being handed one particular item. It is written once and said again
+/// whenever the farmer brings the same thing during the rest of that season.
+/// </summary>
+public sealed class GiftReaction
+{
+    /// <summary>The game's id for the item, such as "(O)260".</summary>
+    public string ItemId { get; set; } = "";
+
+    /// <summary>The item's name, so the memory file stays readable.</summary>
+    public string ItemName { get; set; } = "";
+
+    /// <summary>Whether this is what they say when the item is a birthday present.</summary>
+    public bool Birthday { get; set; }
+
+    /// <summary>The season it was written in, in lower case. It is only reused within that season.</summary>
+    public string Season { get; set; } = "";
+
+    /// <summary>The year it was written in.</summary>
+    public int Year { get; set; }
+
+    /// <summary>
+    /// Where the villager stood with the farmer when it was written, such as "friendly" or
+    /// "married". Once that changes the reaction no longer fits and a new one is written.
+    /// </summary>
+    public string Relationship { get; set; } = "";
+
+    /// <summary>The portrait to show: neutral, happy, sad, angry or love.</summary>
+    public string Mood { get; set; } = "neutral";
+
+    /// <summary>The words, one entry per dialogue box.</summary>
+    public List<string> Boxes { get; set; } = new();
+}
+
 /// <summary>Everything one villager remembers about the farmer in one save.</summary>
 public sealed class VillagerMemory
 {
@@ -71,6 +105,9 @@ public sealed class VillagerMemory
 
     /// <summary>The most recent lines the villager has said, oldest first.</summary>
     public List<SaidLine> RecentLines { get; set; } = new();
+
+    /// <summary>Reactions to gifts written this season, kept so they can be said again.</summary>
+    public List<GiftReaction> GiftReactions { get; set; } = new();
 }
 
 /// <summary>Things the whole town knows: the farmer's milestones and changes around the valley.</summary>

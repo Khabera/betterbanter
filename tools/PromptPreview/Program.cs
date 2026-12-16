@@ -11,6 +11,10 @@ using TownTalk.Core.World;
 //   dotnet run --project tools/PromptPreview -- Abigail
 //   dotnet run --project tools/PromptPreview -- Shane --hearts 6 --weather raining --location "The Stardrop Saloon" --time 1900
 //   dotnet run --project tools/PromptPreview -- Abigail --send 3
+//   dotnet run --project tools/PromptPreview -- Abigail --gift Amethyst --taste love
+//
+// --gift shows the prompt for a reaction to being handed that item instead of an everyday line.
+// With --send it goes to the gift model (--gift-model, Haiku 5.5 unless you say otherwise).
 //
 // --send N asks Claude for N lines and needs the ANTHROPIC_API_KEY environment variable. The
 // game's own sample lines aren't available outside the game; pass --samples <file> with one
@@ -21,6 +25,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
     Console.WriteLine("Usage: PromptPreview <villager> [--hearts N] [--season S] [--day N] [--year N] [--time HHMM] [--weather TEXT]");
     Console.WriteLine("                     [--location TEXT] [--farmer NAME] [--farm NAME] [--status friendly|dating|engaged|married|divorced]");
     Console.WriteLine("                     [--again] [--samples FILE] [--cards FOLDER] [--model ID] [--send N]");
+    Console.WriteLine("                     [--gift ITEM] [--taste love|like|neutral|dislike|hate] [--birthday] [--gift-model ID]");
     return 0;
 }
 
@@ -83,7 +88,8 @@ var context = new DialogueContext
         Hearts = hearts,
         Relationship = Option("status", RelationshipStatus.Friendly),
         LinesSaidToday = Flag("again") ? 1 : 0,
-        TalkedToday = Flag("again")
+        TalkedToday = Flag("again"),
+        IsBirthdayToday = Flag("birthday")
     },
     World = new WorldSnapshot
     {
@@ -104,7 +110,11 @@ var context = new DialogueContext
     SampleLines = samples
 };
 
-LlmRequest request = PromptBuilder.BuildDialogue(context);
+string giftName = Option("gift", "");
+var gift = new GiftInfo { ItemId = "(O)" + giftName, Name = giftName, Taste = Option("taste", GiftTaste.Like).ToLowerInvariant() };
+LlmRequest Build() => giftName.Length > 0 ? PromptBuilder.BuildGiftReaction(context, gift) : PromptBuilder.BuildDialogue(context);
+
+LlmRequest request = Build();
 Console.WriteLine("===== SYSTEM, BLOCK 1: THE WRITER'S BRIEF (cached, the same for every villager) =====");
 Console.WriteLine(request.System[0].Text);
 Console.WriteLine("===== SYSTEM, BLOCK 2: THE CHARACTER SHEET =====");
@@ -116,7 +126,7 @@ int count = Flag("send") ? Math.Max(1, Number("send", 1)) : 0;
 if (count == 0)
     return 0;
 
-using var client = new ClaudeClient(new ClaudeOptions { Model = Option("model", "claude-opus-5-5"), TimeoutSeconds = 60 });
+using var client = new ClaudeClient(new ClaudeOptions { Model = Option("model", "claude-opus-5-5"), GiftModel = Option("gift-model", "claude-haiku-5-5"), TimeoutSeconds = 60 });
 if (!client.IsConfigured)
 {
     Console.Error.WriteLine("\nSet the ANTHROPIC_API_KEY environment variable to use --send.");
@@ -158,7 +168,7 @@ for (int i = 0; i < count; i++)
 
         // the next request sees this line as already said, as it would in the game
         memory.RecentLines.Add(new SaidLine { Day = today, Text = result.Line.PlainText });
-        request = PromptBuilder.BuildDialogue(context);
+        request = Build();
     }
     else
     {

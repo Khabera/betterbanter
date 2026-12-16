@@ -29,6 +29,9 @@ public sealed class MemoryStore
     /// <summary>How many town news items are kept.</summary>
     public const int MaxTownNews = 60;
 
+    /// <summary>How many gift reactions are kept for one villager.</summary>
+    public const int MaxGiftReactions = 40;
+
     private const string TownFileName = "_town.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -73,6 +76,45 @@ public sealed class MemoryStore
         memory.RecentLines.Add(new SaidLine { Day = day, Text = text });
         if (memory.RecentLines.Count > MaxRecentLines)
             memory.RecentLines.RemoveRange(0, memory.RecentLines.Count - MaxRecentLines);
+    }
+
+    /// <summary>
+    /// Find the reaction a villager already has for an item, if it can still be used: it must
+    /// have been written this season and while the two stood where they stand now.
+    /// </summary>
+    /// <param name="name">The villager.</param>
+    /// <param name="itemId">The game's id for the item.</param>
+    /// <param name="itemName">
+    /// The item's name as the game shows it. Some items share an id and differ only by name,
+    /// such as wine made from different fruit, and a reaction may name what it was written for.
+    /// </param>
+    /// <param name="birthday">Whether the gift is a birthday present.</param>
+    /// <param name="season">The current season.</param>
+    /// <param name="year">The current year.</param>
+    /// <param name="relationship">Where the villager stands with the farmer now.</param>
+    public GiftReaction? FindGiftReaction(string name, string itemId, string itemName, bool birthday, string season, int year, string relationship)
+    {
+        if (!this.villagers.TryGetValue(name, out VillagerMemory? memory))
+            return null;
+
+        return memory.GiftReactions.FirstOrDefault(reaction =>
+            IsFor(reaction, itemId, itemName, birthday)
+            && IsFrom(reaction, season, year)
+            && string.Equals(reaction.Relationship, relationship, StringComparison.OrdinalIgnoreCase)
+            && reaction.Boxes.Count > 0);
+    }
+
+    /// <summary>
+    /// Keep a newly written reaction. It takes the place of an earlier one for the same item,
+    /// and reactions left over from other seasons are dropped, since they can't be used again.
+    /// </summary>
+    public void RememberGiftReaction(string name, GiftReaction reaction)
+    {
+        VillagerMemory memory = this.Get(name);
+        memory.GiftReactions.RemoveAll(old => IsFor(old, reaction.ItemId, reaction.ItemName, reaction.Birthday) || !IsFrom(old, reaction.Season, reaction.Year));
+        memory.GiftReactions.Add(reaction);
+        if (memory.GiftReactions.Count > MaxGiftReactions)
+            memory.GiftReactions.RemoveRange(0, memory.GiftReactions.Count - MaxGiftReactions);
     }
 
     /// <summary>
@@ -148,6 +190,7 @@ public sealed class MemoryStore
         memory.SummaryThroughDay = -1;
         memory.Events.Clear();
         memory.RecentLines.Clear();
+        memory.GiftReactions.Clear();
     }
 
     /// <summary>Forget everything. Used when returning to the title screen.</summary>
@@ -236,6 +279,18 @@ public sealed class MemoryStore
         return safe + ".json";
     }
 
+    private static bool IsFor(GiftReaction reaction, string itemId, string itemName, bool birthday)
+    {
+        return reaction.Birthday == birthday
+            && string.Equals(reaction.ItemId, itemId, StringComparison.Ordinal)
+            && string.Equals(reaction.ItemName, itemName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsFrom(GiftReaction reaction, string season, int year)
+    {
+        return reaction.Year == year && string.Equals(reaction.Season, season, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void RollBack(VillagerMemory memory, int currentDay)
     {
         memory.Events.RemoveAll(e => e.Day >= currentDay);
@@ -257,7 +312,12 @@ public sealed class MemoryStore
             Summary = memory.Summary,
             SummaryThroughDay = Math.Min(memory.SummaryThroughDay, throughDay),
             Events = memory.Events.Where(e => e.Day <= throughDay).ToList(),
-            RecentLines = memory.RecentLines.Where(l => l.Day <= throughDay).ToList()
+            RecentLines = memory.RecentLines.Where(l => l.Day <= throughDay).ToList(),
+
+            // A reaction isn't a memory of a day, only a line kept for reuse, and the season and
+            // standing it was written for are checked each time it is used. It is safe to keep
+            // whichever day it came from.
+            GiftReactions = memory.GiftReactions.ToList()
         };
         WriteAtomically(Path.Combine(folder, FileNameFor(memory.Name)), JsonSerializer.Serialize(snapshot, JsonOptions));
     }
