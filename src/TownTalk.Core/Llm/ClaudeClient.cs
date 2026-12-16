@@ -24,6 +24,12 @@ public sealed class ClaudeOptions
     public string GiftModel { get; set; } = "claude-haiku-5-5";
 
     /// <summary>
+    /// The model that plans a season's currents and looks the plan over at night. Leave empty
+    /// to use <see cref="Model"/>.
+    /// </summary>
+    public string DirectorModel { get; set; } = "claude-opus-5-5";
+
+    /// <summary>
     /// How much the model deliberates: low, medium, high, xhigh or max. This is the main control
     /// over reply time and cost. Leave empty to send no effort setting, for models that reject it.
     /// </summary>
@@ -39,7 +45,7 @@ public sealed class ClaudeOptions
     /// <summary>The API endpoint. Only change this to route requests through a proxy.</summary>
     public string BaseUrl { get; set; } = "https://api.anthropic.com";
 
-    /// <summary>How long to wait for a reply before giving up, in seconds.</summary>
+    /// <summary>How long to wait for a reply before giving up, in seconds. A request can ask for longer.</summary>
     public int TimeoutSeconds { get; set; } = 25;
 }
 
@@ -68,7 +74,10 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
         this.options = options;
         this.http = handler != null ? new HttpClient(handler) : new HttpClient();
         this.ownsHttp = true;
-        this.http.Timeout = TimeSpan.FromSeconds(Math.Max(5, options.TimeoutSeconds));
+
+        // Each request sets its own time limit, since planning a season takes far longer than
+        // writing a line.
+        this.http.Timeout = Timeout.InfiniteTimeSpan;
     }
 
     /// <inheritdoc />
@@ -93,10 +102,14 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
         message.Content = new StringContent(body, Encoding.UTF8);
         message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
+        int seconds = this.TimeoutFor(request);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(seconds));
+
         try
         {
-            using HttpResponseMessage response = await this.http.SendAsync(message, cancellationToken).ConfigureAwait(false);
-            string payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.http.SendAsync(message, limit.Token).ConfigureAwait(false);
+            string payload = await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
                 return ParseError(response, payload);
@@ -105,7 +118,7 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new LlmResponse { Outcome = LlmOutcome.Unavailable, Error = $"The request timed out after {this.http.Timeout.TotalSeconds:0} seconds." };
+            return new LlmResponse { Outcome = LlmOutcome.Unavailable, Error = $"The request timed out after {seconds} seconds." };
         }
         catch (OperationCanceledException)
         {
@@ -128,8 +141,15 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
         {
             "summary" => this.options.SummaryModel,
             "gift" when !string.IsNullOrWhiteSpace(this.options.GiftModel) => this.options.GiftModel.Trim(),
+            "plan" or "review" when !string.IsNullOrWhiteSpace(this.options.DirectorModel) => this.options.DirectorModel.Trim(),
             _ => this.options.Model
         };
+    }
+
+    /// <summary>How long a request is given before the client stops waiting, in seconds.</summary>
+    public int TimeoutFor(LlmRequest request)
+    {
+        return Math.Max(5, request.TimeoutSeconds > 0 ? request.TimeoutSeconds : this.options.TimeoutSeconds);
     }
 
     /// <summary>
@@ -153,11 +173,25 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
             json.WriteNumber("max_tokens", request.MaxTokens);
 
             // Effort is the one control over how much the model deliberates. Sampling settings
-            // such as temperature are not sent: current models reject them.
-            if (!string.IsNullOrWhiteSpace(this.options.Effort))
+            // such as temperature are not sent: current models reject them. A request can set
+            // its own effort, and an empty global setting still means none is sent, for models
+            // that reject it.
+            bool sendEffort = !string.IsNullOrWhiteSpace(this.options.Effort);
+            string effort = string.IsNullOrWhiteSpace(request.Effort) ? this.options.Effort : request.Effort;
+            bool sendSchema = !string.IsNullOrWhiteSpace(request.JsonSchema);
+            if (sendEffort || sendSchema)
             {
                 json.WriteStartObject("output_config");
-                json.WriteString("effort", this.options.Effort.Trim().ToLowerInvariant());
+                if (sendEffort)
+                    json.WriteString("effort", effort.Trim().ToLowerInvariant());
+                if (sendSchema)
+                {
+                    json.WriteStartObject("format");
+                    json.WriteString("type", "json_schema");
+                    json.WritePropertyName("schema");
+                    json.WriteRawValue(request.JsonSchema);
+                    json.WriteEndObject();
+                }
                 json.WriteEndObject();
             }
 
