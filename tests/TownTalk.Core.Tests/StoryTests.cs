@@ -1140,7 +1140,8 @@ public class StoryPromptTests
         Assert.Contains("- Lately: The old bus has been repaired.", request);
         Assert.Contains("- Hands off for everyone: the Junimos.", request);
         Assert.Contains("At most 2 currents, 1 beat and 4 villagers involved altogether. Fewer is better.", request);
-        Assert.Contains("Tone: Keep everything gentle.", request);
+        Assert.Contains("Tone: Mostly gentle. One current, and no more than one, may carry some real weight", request);
+        Assert.Contains("has to be settled before the season ends", request);
         Assert.Contains("- Summer, year 1: \"Too hot to fish\" (Willy). Willy fished at night all summer. The farmer heard it come up twice.", request);
         Assert.EndsWith("Plan the season.", request);
     }
@@ -1168,11 +1169,11 @@ public class StoryPromptTests
     }
 
     [Fact]
-    public void A_plan_made_late_and_with_stakes_says_so()
+    public void A_plan_made_late_and_kept_gentle_says_so()
     {
         PlanContext context = PlanContext();
         context.DayOfMonth = 9;
-        context.Limits.Drama = StoryDrama.Stakes;
+        context.Limits.Drama = StoryDrama.Gentle;
         context.History.Clear();
         context.FarmerSpouse = "Leah";
         context.Cast[0].BirthdayThisSeason = 8;
@@ -1181,21 +1182,34 @@ public class StoryPromptTests
 
         Assert.Contains("It is the morning of Fall 9, year 1. The plan covers what is left of the season, through day 28.", request);
         Assert.Contains("The farmer's partner is Leah", request);
-        Assert.Contains("Tone: Mostly gentle. At most one current may carry some real weight", request);
+        Assert.Contains("Tone: Keep everything gentle.", request);
+        Assert.DoesNotContain("real weight", request);
         Assert.Contains("- None. This is the first season planned for this farm.", request);
         Assert.Contains("Birthday: day 8 of this season.", request);
     }
 
     [Theory]
     [InlineData("gentle", "gentle")]
+    [InlineData(" Gentle ", "gentle")]
     [InlineData("Stakes", "stakes")]
     [InlineData(" STAKES ", "stakes")]
-    [InlineData("melodrama", "gentle")]
-    [InlineData("", "gentle")]
-    [InlineData(null, "gentle")]
-    public void An_unknown_tone_falls_back_to_gentle(string? setting, string expected)
+    [InlineData("melodrama", "stakes")]
+    [InlineData("", "stakes")]
+    [InlineData(null, "stakes")]
+    public void A_tone_that_is_not_recognised_is_read_as_the_default(string? setting, string expected)
     {
         Assert.Equal(expected, StoryDrama.Parse(setting));
+    }
+
+    [Fact]
+    public void A_season_starts_out_small_with_room_for_one_current_of_some_weight()
+    {
+        var limits = new StoryLimits();
+
+        Assert.Equal(2, limits.MaxCurrents);
+        Assert.Equal(2, limits.MaxBeats);
+        Assert.Equal(4, limits.MaxInvolved);
+        Assert.Equal(StoryDrama.Stakes, limits.Drama);
     }
 
     [Fact]
@@ -1251,7 +1265,7 @@ public class StoryPromptTests
 
         string text = request.User;
         Assert.Contains("Fall 8, year 1, has just ended. 20 days of the season are left.", text);
-        Assert.Contains("You may make at most 3 changes. The season may hold 4 beats.", text);
+        Assert.Contains("You may make at most 3 changes. The season may hold 2 beats.", text);
         Assert.Contains("[c1] A stew for the fall menu\n", text);
         Assert.Contains("- Gus, from day 1: Has been trying out a pumpkin stew for the saloon's fall menu and can't get the seasoning right. (brought up on day 2)\n", text);
         Assert.Contains("- Gus, from day 15: The pumpkin stew is on the menu at last, and he is quietly pleased with how it is going down.\n", text);

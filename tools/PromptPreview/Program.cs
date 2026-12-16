@@ -234,9 +234,9 @@ async Task<int> PreviewPlan()
 
     var limits = new StoryLimits
     {
-        MaxCurrents = Math.Clamp(Number("currents", 3), 0, 5),
-        MaxBeats = Math.Clamp(Number("beats", 4), 0, 8),
-        Drama = StoryDrama.Parse(Option("drama", StoryDrama.Gentle))
+        MaxCurrents = Math.Clamp(Number("currents", 2), 0, 5),
+        MaxBeats = Math.Clamp(Number("beats", 2), 0, 8),
+        Drama = StoryDrama.Parse(Option("drama", StoryDrama.Default))
     };
 
     ReservedArcs reserved = ReservedArcs.LoadFile(Path.Combine(cardFolder, "..", "story", "reserved.json"), Console.Error.WriteLine);

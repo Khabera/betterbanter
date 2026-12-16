@@ -30,8 +30,9 @@ public sealed class CurrentPart
 }
 
 /// <summary>
-/// A current: something low-key going on in town this season that a few villagers have on
-/// their minds. It has no climax and needs no ending.
+/// A current: something going on in town this season that a few villagers have on their
+/// minds. Most are low-key, with no climax and no need of an ending. Under the "stakes" tone
+/// one a season may carry more weight, and that one is planned to settle before the season ends.
 /// </summary>
 public sealed class TownCurrent
 {
@@ -240,10 +241,10 @@ public sealed class StoryCue
 public sealed class StoryLimits
 {
     /// <summary>The most currents in a season.</summary>
-    public int MaxCurrents { get; set; } = 3;
+    public int MaxCurrents { get; set; } = 2;
 
     /// <summary>The most beats in a season.</summary>
-    public int MaxBeats { get; set; } = 4;
+    public int MaxBeats { get; set; } = 2;
 
     /// <summary>The most villagers in one current.</summary>
     public int MaxVillagersPerCurrent { get; set; } = 3;
@@ -270,7 +271,7 @@ public sealed class StoryLimits
     public int MaxNightlyChanges { get; set; } = 3;
 
     /// <summary>How much weight a current may carry: "gentle" or "stakes".</summary>
-    public string Drama { get; set; } = StoryDrama.Gentle;
+    public string Drama { get; set; } = StoryDrama.Default;
 
     /// <summary>The most villagers involved in a season's plan altogether.</summary>
     public int MaxInvolved => Math.Max(1, this.MaxCurrents) * 2;
@@ -282,12 +283,20 @@ public static class StoryDrama
     /// <summary>Everyday texture only: moods, small projects, mild friction, things to look forward to.</summary>
     public const string Gentle = "gentle";
 
-    /// <summary>One current may carry a real worry or a falling-out, as long as it settles within the season.</summary>
+    /// <summary>One current may carry a real worry, a setback or a falling-out, as long as it settles within the season.</summary>
     public const string Stakes = "stakes";
 
-    /// <summary>Read a setting, falling back to gentle for anything unrecognised.</summary>
+    /// <summary>The tone a season is planned in when the setting doesn't say.</summary>
+    public const string Default = Stakes;
+
+    /// <summary>Read a setting. Anything that is neither tone is read as the default.</summary>
     public static string Parse(string? value)
     {
-        return string.Equals(value?.Trim(), Stakes, StringComparison.OrdinalIgnoreCase) ? Stakes : Gentle;
+        string setting = value?.Trim() ?? "";
+        if (string.Equals(setting, Gentle, StringComparison.OrdinalIgnoreCase))
+            return Gentle;
+        if (string.Equals(setting, Stakes, StringComparison.OrdinalIgnoreCase))
+            return Stakes;
+        return Default;
     }
 }

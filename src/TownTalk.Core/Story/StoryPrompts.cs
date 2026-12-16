@@ -124,6 +124,8 @@ WHAT YOU PLAN
 
 A current is something low-key going on in someone's life this season: a small project, a hobby picked up or dropped, a seasonal chore, a mood, a mild worry, a bit of friendly rivalry, a minor disagreement between neighbors, something being looked forward to. It involves one to three villagers, and each of them has their own angle on it. Over the weeks it drifts and changes a little. It does not need a climax and it does not need an ending.
 
+The request states the tone for the season. It says whether one current may carry more weight than that, and what is asked of a current that does.
+
 A beat is one small moment that belongs to a few particular days: the days after the new dish went on the menu, the week someone is waiting on a parcel, the morning after a bad night's sleep. A beat is optional in every sense. If the farmer does not happen to talk to that villager on those days, it never happened, and nothing later may depend on it having been heard.
 
 HOW YOUR PLAN IS USED
@@ -154,7 +156,7 @@ Most of the town is not in any current, and that is as it should be. Do not try 
 
 Nothing here may overpower the game. The game's own story, the farmer's own doings and the villager's ordinary day all come first.
 
-Prefer villagers the farmer actually talks to, since a current nobody hears is wasted. The cast list says how often each one has talked with the farmer lately and whether they have met at all. Spread things around from season to season. The request lists recent currents: do not repeat them, and do not keep returning to the same people. Now and then one of them may carry on in a new form, if it was heard and still has somewhere to go.
+Prefer villagers the farmer actually talks to, since a current nobody hears is wasted. The cast list says how often each one has talked with the farmer lately and whether they have met at all. Spread things around from season to season. The request lists recent currents: do not repeat them, and do not keep returning to the same people. Now and then one of them may carry on in a new form, if it was heard and still has somewhere to go. A worry or a falling-out from an earlier season is over, whether or not the farmer heard how it ended, and is not to be reopened.
 
 Let the season show: what grows, what the weather is doing, what people are getting ready for.
 
@@ -442,7 +444,7 @@ Send JSON in the form the request specifies, and nothing else.
     public static string DescribeTone(string drama)
     {
         return StoryDrama.Parse(drama) == StoryDrama.Stakes
-            ? "Mostly gentle. At most one current may carry some real weight, such as a genuine worry, a setback, or a falling-out between two villagers. If you use that, its last stage has to show it easing or mended before the season ends, it must not be darker than the game's own everyday lines get, and it still changes nothing about the world. Everything else stays at the scale of an ordinary week."
+            ? "Mostly gentle. One current, and no more than one, may carry some real weight: a genuine worry, a setback, or a falling-out between two villagers. It is allowed, not required, and a season without one is fine. Such a current has to be settled before the season ends: every villager in it has a last stage, starting by day 22, in which it is easing or mended, and its summary says how it settles. It is never darker than the game's own everyday lines get, and it still changes nothing about the world. Everything else stays at the scale of an ordinary week."
             : "Keep everything gentle. The right scale is the texture of an ordinary week. Nothing in the plan is a crisis, a secret, a betrayal or a turning point, any friction is mild and good-natured, and no worry weighs more than the ones this villager already voices in the game.";
     }
 
