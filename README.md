@@ -18,7 +18,7 @@ Every reply passes through a filter before it can reach the game. The filter str
 
 You need Stardew Valley 1.6.9 or later, SMAPI 4.1 or later, the .NET 6 SDK or newer to build, and a Claude API key from the Claude Console.
 
-Build the mod from the repository root with `dotnet build src/TownTalk`. The build finds your game, compiles against it, and copies the finished mod into the game's `Mods/TownTalk` folder; it also leaves a release zip in `src/TownTalk/bin`. If the build can't find the game, create a file named `stardewvalley.targets` in your home folder with this content, using the folder that holds the Stardew Valley executable:
+Build the mod from the repository root with `dotnet build src/TownTalk`. The first build downloads its packages from nuget.org, which the repository's `nuget.config` names, so it needs an internet connection. The build finds your game, compiles against it, and copies the finished mod into the game's `Mods/TownTalk` folder; it also leaves a release zip in `src/TownTalk/bin`. If the build can't find the game, create a file named `stardewvalley.targets` in your home folder with this content, using the folder that holds the Stardew Valley executable:
 
 ```xml
 <Project>
