@@ -153,11 +153,24 @@ var gift = new GiftInfo { ItemId = "(O)" + giftName, Name = giftName, Taste = Op
 LlmRequest Build() => giftName.Length > 0 ? PromptBuilder.BuildGiftReaction(context, gift) : PromptBuilder.BuildDialogue(context);
 
 LlmRequest request = Build();
-Console.WriteLine("===== SYSTEM, BLOCK 1: THE WRITER'S BRIEF (cached, the same for every villager) =====");
-Console.WriteLine(request.System[0].Text);
-Console.WriteLine("===== SYSTEM, BLOCK 2: THE CHARACTER SHEET =====");
-Console.WriteLine(request.System[1].Text);
-Console.WriteLine("===== USER: THE SCENE =====");
+string[] blockNames =
+{
+    "THE WRITER'S BRIEF (the same for every villager)",
+    "THE VILLAGER'S CARD (the same for the whole save)",
+    "THE VILLAGER'S OWN LINES (picked afresh each day)"
+};
+for (int i = 0; i < request.System.Count; i++)
+{
+    string cached = request.System[i].Cache switch
+    {
+        CacheLife.OneHour => "cached for an hour",
+        CacheLife.FiveMinutes => "cached for five minutes",
+        _ => "not cached"
+    };
+    Console.WriteLine($"===== SYSTEM, BLOCK {i + 1}: {(i < blockNames.Length ? blockNames[i] : "MORE")}; {cached} =====");
+    Console.WriteLine(request.System[i].Text);
+}
+Console.WriteLine("===== USER: THE SCENE (never cached) =====");
 Console.WriteLine(request.User);
 
 int count = Flag("send") ? Math.Max(1, Number("send", 1)) : 0;
@@ -181,6 +194,8 @@ for (int i = 0; i < count; i++)
 {
     LlmResponse response = await client.CompleteAsync(request, CancellationToken.None);
     usage.Record(response, client.ModelFor(request));
+    if (response.Usage.TotalInputTokens > 0)
+        Console.WriteLine($"  [{response.Usage.Describe()}]");
     if (!response.IsOk)
     {
         Console.WriteLine($"[{response.Outcome}] {response.Error}");

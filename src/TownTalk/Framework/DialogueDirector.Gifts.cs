@@ -145,6 +145,7 @@ internal sealed partial class DialogueDirector
 
                 FilterResult result = this.filter.Check(response.Text, filterContext);
                 this.monitor.Log($"Reply from {response.Model}:\n{response.Text.Trim()}", LogLevel.Info);
+                this.monitor.Log($"Tokens: {response.Usage.Describe()}", LogLevel.Info);
                 this.monitor.Log(result.Accepted && result.Line != null
                     ? $"The filter accepted it. In the game {name} would say: {DialogueFormatter.ToGameString(result.Line, this.reader.PortraitCount(npc))}"
                     : $"The filter set it aside: {result.Reason}", LogLevel.Info);
@@ -398,7 +399,7 @@ internal sealed partial class DialogueDirector
         this.giftsInFlight++;
 
         if (this.config.LogPrompts)
-            this.monitor.Log($"Gift prompt for {npc.Name}:\n{request.System.Last().Text}\n\n{request.User}", LogLevel.Debug);
+            this.monitor.Log($"Gift prompt for {npc.Name}:\n{PromptBuilder.DescribeVillagerBlocks(request)}\n\n{request.User}", LogLevel.Debug);
 
         Task.Run(async () =>
         {

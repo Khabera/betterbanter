@@ -42,6 +42,13 @@ public sealed class ClaudeOptions
     /// </summary>
     public bool UseRefusalFallback { get; set; } = true;
 
+    /// <summary>
+    /// Whether blocks marked <see cref="CacheLife.OneHour"/> are really cached for an hour. When
+    /// false they fall back to the API's five-minute cache, which is cheaper to write and is
+    /// lost whenever more than five minutes pass between requests.
+    /// </summary>
+    public bool LongCache { get; set; } = true;
+
     /// <summary>The API endpoint. Only change this to route requests through a proxy.</summary>
     public string BaseUrl { get; set; } = "https://api.anthropic.com";
 
@@ -64,6 +71,9 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
 
     /// <summary>The beta flag that enables server-side refusal fallbacks.</summary>
     public const string FallbackBeta = "server-side-fallback-2026-07-01";
+
+    /// <summary>The most cache breakpoints the API accepts in one request.</summary>
+    public const int MaxCacheBreakpoints = 4;
 
     private readonly ClaudeOptions options;
     private readonly HttpClient http;
@@ -199,18 +209,31 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
                 json.WriteString("fallbacks", "default");
 
             // System blocks go most stable first. A cache breakpoint caches everything up to and
-            // including its block, so it only belongs on text that never changes.
+            // including its block, so it only belongs on text that never changes. The API takes
+            // at most four breakpoints and wants longer-lived ones ahead of shorter-lived ones;
+            // a block that would break either rule is sent as the request allows, so a mistake
+            // in how a prompt is put together costs a little caching and never a failed request.
+            int breakpoints = 0;
+            bool shortSeen = false;
             json.WriteStartArray("system");
             foreach (SystemBlock block in request.System)
             {
+                if (string.IsNullOrEmpty(block.Text))
+                    continue; // the API rejects an empty text block
+
                 json.WriteStartObject();
                 json.WriteString("type", "text");
                 json.WriteString("text", block.Text);
-                if (block.CacheBreakpoint)
+                if (block.CacheBreakpoint && breakpoints < MaxCacheBreakpoints)
                 {
+                    bool hour = block.Cache == CacheLife.OneHour && this.options.LongCache && !shortSeen;
                     json.WriteStartObject("cache_control");
                     json.WriteString("type", "ephemeral");
+                    if (hour)
+                        json.WriteString("ttl", "1h");
                     json.WriteEndObject();
+                    shortSeen |= !hour;
+                    breakpoints++;
                 }
                 json.WriteEndObject();
             }
@@ -325,6 +348,10 @@ public sealed class ClaudeClient : ILlmClient, IDisposable
         usage.OutputTokens = GetLong(element, "output_tokens");
         usage.CacheWriteTokens = GetLong(element, "cache_creation_input_tokens");
         usage.CacheReadTokens = GetLong(element, "cache_read_input_tokens");
+
+        // the split of what was written by lifetime; an hour-long write costs more
+        if (element.TryGetProperty("cache_creation", out JsonElement written) && written.ValueKind == JsonValueKind.Object)
+            usage.CacheWriteHourTokens = Math.Min(usage.CacheWriteTokens, GetLong(written, "ephemeral_1h_input_tokens"));
         return usage;
     }
 

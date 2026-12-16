@@ -9,15 +9,16 @@ namespace TownTalk.Core.Llm;
 public sealed class UsageTracker
 {
     /// <summary>
-    /// List prices in US dollars per million tokens: input, output, cache write (5 minute), cache read.
+    /// List prices in US dollars per million tokens: input, output, cache write (5 minute),
+    /// cache write (1 hour), cache read.
     /// These were current when the mod was written and are only used for the estimate shown to
     /// the player. Check https://platform.claude.com/docs/en/about-claude/pricing for today's prices.
     /// </summary>
-    private static readonly Dictionary<string, (double Input, double Output, double CacheWrite, double CacheRead)> Prices = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, (double Input, double Output, double CacheWrite, double CacheWriteHour, double CacheRead)> Prices = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["claude-opus-5-5"] = (4.00, 20.00, 5.00, 0.20),
-        ["claude-sonnet-5-5"] = (2.00, 10.00, 2.50, 0.10),
-        ["claude-haiku-5-5"] = (0.10, 0.50, 0.125, 0.01)
+        ["claude-opus-5-5"] = (4.00, 20.00, 5.00, 8.00, 0.20),
+        ["claude-sonnet-5-5"] = (2.00, 10.00, 2.50, 4.00, 0.10),
+        ["claude-haiku-5-5"] = (0.10, 0.50, 0.125, 0.20, 0.01)
     };
 
     private readonly object gate = new();
@@ -51,7 +52,8 @@ public sealed class UsageTracker
                 this.estimatedCost +=
                     usage.InputTokens * price.Input / 1_000_000 +
                     usage.OutputTokens * price.Output / 1_000_000 +
-                    usage.CacheWriteTokens * price.CacheWrite / 1_000_000 +
+                    (usage.CacheWriteTokens - usage.CacheWriteHourTokens) * price.CacheWrite / 1_000_000 +
+                    usage.CacheWriteHourTokens * price.CacheWriteHour / 1_000_000 +
                     usage.CacheReadTokens * price.CacheRead / 1_000_000;
             }
             else if (usage.InputTokens + usage.OutputTokens > 0)
@@ -81,12 +83,12 @@ public sealed class UsageTracker
                 : "at least $" + this.estimatedCost.ToString("0.000", CultureInfo.InvariantCulture) + " (some requests used a model with no known price)";
 
             return $"{this.requests} requests this session ({this.failures} failed). "
-                + $"Input tokens: {totalInput:N0}, of which {cached} came from the prompt cache. "
+                + $"Input tokens: {totalInput:N0}, of which {cached} came from the prompt cache and {this.cacheWriteTokens:N0} were written to it. "
                 + $"Output tokens: {this.outputTokens:N0}. Estimated cost: {cost} at list prices.";
         }
     }
 
-    private static bool TryGetPrice(string model, out (double Input, double Output, double CacheWrite, double CacheRead) price)
+    private static bool TryGetPrice(string model, out (double Input, double Output, double CacheWrite, double CacheWriteHour, double CacheRead) price)
     {
         if (Prices.TryGetValue(model, out price))
             return true;

@@ -43,7 +43,7 @@ public class PromptBuilderTests
     }
 
     [Fact]
-    public void The_brief_is_identical_for_every_villager_and_is_the_only_cached_block()
+    public void The_brief_is_identical_for_every_villager_and_opens_the_prompt()
     {
         LlmRequest first = PromptBuilder.BuildDialogue(Context());
         LlmRequest second = PromptBuilder.BuildDialogue(Context(8, c =>
@@ -56,9 +56,115 @@ public class PromptBuilderTests
         Assert.Equal(first.System[0].Text, second.System[0].Text);
         Assert.Same(Brief.Dialogue, first.System[0].Text);
         Assert.True(first.System[0].CacheBreakpoint);
-        Assert.Equal(2, first.System.Count);
-        Assert.False(first.System[1].CacheBreakpoint);
         Assert.Equal("dialogue", first.Purpose);
+    }
+
+    [Fact]
+    public void The_prompt_is_cached_in_layers_from_the_most_lasting_to_the_least()
+    {
+        LlmRequest request = PromptBuilder.BuildDialogue(Context());
+
+        // the brief and the card are worth an hour: the next visit to this villager, a game day
+        // or two later, reads them back. The day's pick of their lines is worth a few minutes,
+        // for the second line or the retry that follows. The scene is never cached.
+        Assert.Equal(3, request.System.Count);
+        Assert.Equal(CacheLife.OneHour, request.System[0].Cache);
+        Assert.Equal(CacheLife.OneHour, request.System[1].Cache);
+        Assert.Equal(CacheLife.FiveMinutes, request.System[2].Cache);
+        Assert.StartsWith("CHARACTER SHEET: Abigail", request.System[1].Text);
+        Assert.StartsWith("LINES ABIGAIL SAYS IN THE GAME", request.System[2].Text);
+        Assert.Contains("THE MOMENT", request.User);
+    }
+
+    [Fact]
+    public void A_villager_with_no_lines_to_show_sends_no_empty_block()
+    {
+        LlmRequest request = PromptBuilder.BuildDialogue(Context(2, c => c.SampleLines.Clear()));
+
+        Assert.Equal(2, request.System.Count);
+        Assert.All(request.System, block => Assert.False(string.IsNullOrWhiteSpace(block.Text)));
+    }
+
+    [Fact]
+    public void A_villagers_card_stays_the_same_from_one_day_and_one_standing_to_the_next()
+    {
+        // anything that moved here would mean paying to write the card to the cache again
+        string early = PromptBuilder.BuildDialogue(Context()).System[1].Text;
+        string later = PromptBuilder.BuildDialogue(Context(9, c =>
+        {
+            c.World.Day = 75;
+            c.World.Season = "fall";
+            c.World.DayOfMonth = 20;
+            c.World.Year = 2;
+            c.World.Weather = "windy";
+            c.World.FestivalTomorrow = "the Stardew Valley Fair";
+            c.State.Relationship = RelationshipStatus.Dating;
+            c.State.IsBirthdayToday = true;
+            c.SampleLines.Clear();
+            c.SampleLines.Add("I wonder what the wizard does all day.");
+            c.Memory.Summary = "Robin is somebody I trust.";
+        })).System[1].Text;
+
+        Assert.Equal(early, later);
+    }
+
+    [Fact]
+    public void Two_requests_for_one_villager_are_the_same_bytes_up_to_the_scene()
+    {
+        // The cache matches on the exact bytes that come before a mark. Everything ahead of the
+        // scene must therefore come out identical however the moment differs, or every request
+        // pays to write the cache and none reads it.
+        using var client = new ClaudeClient(new ClaudeOptions { ApiKey = "k" });
+        string first = client.BuildBody(PromptBuilder.BuildDialogue(Context()), "claude-opus-5-5");
+        string second = client.BuildBody(PromptBuilder.BuildDialogue(Context(6, c =>
+        {
+            c.World.TimeOfDay = 1910;
+            c.World.Weather = "clear and sunny";
+            c.World.Location = "The Stardrop Saloon";
+            c.State.TalkedToday = true;
+            c.State.LinesSaidToday = 1;
+            c.Memory.Events.Add(new MemoryEvent { Day = 39, Text = "Robin Hale brought me a gift: Amethyst. I loved it.", Importance = 4 });
+            c.RetryReason = "it ran too long";
+        })), "claude-opus-5-5");
+
+        int sceneStarts = first.IndexOf("\"messages\"", StringComparison.Ordinal);
+        Assert.True(sceneStarts > 0);
+        Assert.NotEqual(first, second);
+        Assert.Equal(first[..sceneStarts], second[..sceneStarts]);
+
+        // and a different villager shares the brief, byte for byte, and nothing after it
+        string other = client.BuildBody(PromptBuilder.BuildDialogue(Context(2, c =>
+        {
+            c.Card = Card("Sebastian");
+            c.Facts = new VillagerFacts { DisplayName = "Sebastian" };
+        })), "claude-opus-5-5");
+        int briefEnds = first.IndexOf("CHARACTER SHEET", StringComparison.Ordinal);
+        Assert.True(briefEnds > 0);
+        Assert.Equal(first[..briefEnds], other[..briefEnds]);
+    }
+
+    [Fact]
+    public void Every_request_keeps_to_the_apis_rules_for_cache_marks()
+    {
+        DialogueContext context = Context();
+        var requests = new[]
+        {
+            PromptBuilder.BuildDialogue(context),
+            PromptBuilder.BuildGiftReaction(context, new GiftInfo { ItemId = "(O)66", Name = "Amethyst", Taste = GiftTaste.Love }),
+            PromptBuilder.BuildSummary(context.Card, context.Facts, context.Memory, new List<MemoryEvent>(), "Robin Hale", 40)
+        };
+
+        foreach (LlmRequest request in requests)
+        {
+            // at most four marks, and a longer-lived block never follows a shorter-lived one
+            Assert.InRange(request.System.Count(block => block.CacheBreakpoint), 1, ClaudeClient.MaxCacheBreakpoints);
+            bool shortSeen = false;
+            foreach (SystemBlock block in request.System.Where(block => block.CacheBreakpoint))
+            {
+                Assert.False(shortSeen && block.Cache == CacheLife.OneHour, "an hour-long block follows a five-minute one");
+                shortSeen |= block.Cache == CacheLife.FiveMinutes;
+            }
+        }
     }
 
     [Fact]
@@ -74,19 +180,22 @@ public class PromptBuilderTests
     [Fact]
     public void The_character_sheet_does_not_change_with_the_moment()
     {
-        string morning = PromptBuilder.BuildDialogue(Context()).System[1].Text;
-        string evening = PromptBuilder.BuildDialogue(Context(2, c =>
+        static string Sheet(LlmRequest request) => string.Join("\n", request.System.Skip(1).Select(block => block.Text));
+
+        string morning = Sheet(PromptBuilder.BuildDialogue(Context()));
+        string evening = Sheet(PromptBuilder.BuildDialogue(Context(2, c =>
         {
             c.World.TimeOfDay = 2010;
             c.World.Weather = "clear and sunny";
             c.State.TalkedToday = true;
             c.Memory.Events.Add(new MemoryEvent { Day = 39, Text = "Robin Hale brought me a gift: Amethyst. I loved it.", Importance = 4 });
-        })).System[1].Text;
+        })));
 
         Assert.Equal(morning, evening);
         Assert.Contains("CHARACTER SHEET: Abigail", morning);
         Assert.Contains("Favorite things: Amethyst, Pumpkin", morning);
         Assert.Contains("Taking a break from work?", morning);
+        Assert.Equal(morning, PromptBuilder.RenderCharacterSheet(Card(), Context().Facts, Context().SampleLines));
     }
 
     [Fact]
