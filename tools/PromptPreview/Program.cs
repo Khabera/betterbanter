@@ -1,12 +1,12 @@
-using TownTalk.Core.Characters;
-using TownTalk.Core.Guardrails;
-using TownTalk.Core.Llm;
-using TownTalk.Core.Memory;
-using TownTalk.Core.Prompting;
-using TownTalk.Core.Story;
-using TownTalk.Core.World;
+using BetterBanter.Core.Characters;
+using BetterBanter.Core.Guardrails;
+using BetterBanter.Core.Llm;
+using BetterBanter.Core.Memory;
+using BetterBanter.Core.Prompting;
+using BetterBanter.Core.Story;
+using BetterBanter.Core.World;
 
-// Shows the prompt TownTalk builds for a villager, outside the game, and can send it to Claude.
+// Shows the prompt BetterBanter builds for a villager, outside the game, and can send it to Claude.
 // It is the quick way to tune a personality card: edit the card, run this, read the lines.
 //
 //   dotnet run --project tools/PromptPreview -- Abigail
@@ -345,9 +345,9 @@ async Task<int> PreviewPlan()
 static string FindCardFolder()
 {
     DirectoryInfo? folder = new(AppContext.BaseDirectory);
-    while (folder != null && !File.Exists(Path.Combine(folder.FullName, "TownTalk.sln")))
+    while (folder != null && !File.Exists(Path.Combine(folder.FullName, "BetterBanter.sln")))
         folder = folder.Parent;
     return folder != null
-        ? Path.Combine(folder.FullName, "src", "TownTalk", "assets", "cards")
-        : Path.Combine(Directory.GetCurrentDirectory(), "src", "TownTalk", "assets", "cards");
+        ? Path.Combine(folder.FullName, "src", "BetterBanter", "assets", "cards")
+        : Path.Combine(Directory.GetCurrentDirectory(), "src", "BetterBanter", "assets", "cards");
 }

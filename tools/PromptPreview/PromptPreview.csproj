@@ -5,11 +5,11 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>TownTalk.PromptPreview</RootNamespace>
+    <RootNamespace>BetterBanter.PromptPreview</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\TownTalk.Core\TownTalk.Core.csproj" />
+    <ProjectReference Include="..\..\src\BetterBanter.Core\BetterBanter.Core.csproj" />
   </ItemGroup>
 
 </Project>
