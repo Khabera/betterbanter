@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Everything in this project is plain C# with no reference to the game or SMAPI, so it can be
+    compiled and tested on any machine. The mod project compiles these same source files into
+    its own DLL (see src/BetterBanter/BetterBanter.csproj), which keeps the shipped mod to a single
+    assembly with nothing extra for SMAPI to load.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>BetterBanter.Core</RootNamespace>
+    <AssemblyName>BetterBanter.Core</AssemblyName>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+  </PropertyGroup>
+
+</Project>
