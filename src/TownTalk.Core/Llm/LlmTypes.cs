@@ -14,7 +14,7 @@ public enum CacheLife
 
     /// <summary>
     /// One hour. A write costs twice the normal input price, so it suits text that keeps being
-    /// asked for with gaps longer than five minutes, as happens between visits to a villager.
+    /// asked for with gaps longer than five minutes, as the shared brief is while you play.
     /// </summary>
     OneHour
 }

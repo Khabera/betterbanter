@@ -156,8 +156,7 @@ LlmRequest request = Build();
 string[] blockNames =
 {
     "THE WRITER'S BRIEF (the same for every villager)",
-    "THE VILLAGER'S CARD (the same for the whole save)",
-    "THE VILLAGER'S OWN LINES (picked afresh each day)"
+    "THE CHARACTER SHEET"
 };
 for (int i = 0; i < request.System.Count; i++)
 {

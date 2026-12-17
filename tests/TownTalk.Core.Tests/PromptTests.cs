@@ -60,63 +60,39 @@ public class PromptBuilderTests
     }
 
     [Fact]
-    public void The_prompt_is_cached_in_layers_from_the_most_lasting_to_the_least()
+    public void Only_the_brief_every_villager_shares_is_cached_and_it_is_kept_for_an_hour()
     {
         LlmRequest request = PromptBuilder.BuildDialogue(Context());
 
-        // the brief and the card are worth an hour: the next visit to this villager, a game day
-        // or two later, reads them back. The day's pick of their lines is worth a few minutes,
-        // for the second line or the retry that follows. The scene is never cached.
-        Assert.Equal(3, request.System.Count);
+        // one cache entry that every request reads, whoever is speaking; nothing is written to
+        // the cache that only one villager could read back
+        Assert.Equal(2, request.System.Count);
         Assert.Equal(CacheLife.OneHour, request.System[0].Cache);
-        Assert.Equal(CacheLife.OneHour, request.System[1].Cache);
-        Assert.Equal(CacheLife.FiveMinutes, request.System[2].Cache);
+        Assert.Equal(CacheLife.None, request.System[1].Cache);
         Assert.StartsWith("CHARACTER SHEET: Abigail", request.System[1].Text);
-        Assert.StartsWith("LINES ABIGAIL SAYS IN THE GAME", request.System[2].Text);
+        Assert.Contains("LINES ABIGAIL SAYS IN THE GAME", request.System[1].Text);
         Assert.Contains("THE MOMENT", request.User);
     }
 
     [Fact]
-    public void A_villager_with_no_lines_to_show_sends_no_empty_block()
+    public void A_villager_with_no_lines_to_show_still_sends_a_sheet()
     {
         LlmRequest request = PromptBuilder.BuildDialogue(Context(2, c => c.SampleLines.Clear()));
 
         Assert.Equal(2, request.System.Count);
+        Assert.DoesNotContain("SAYS IN THE GAME", request.System[1].Text);
         Assert.All(request.System, block => Assert.False(string.IsNullOrWhiteSpace(block.Text)));
     }
 
     [Fact]
-    public void A_villagers_card_stays_the_same_from_one_day_and_one_standing_to_the_next()
+    public void Every_request_is_the_same_bytes_up_to_the_end_of_the_brief()
     {
-        // anything that moved here would mean paying to write the card to the cache again
-        string early = PromptBuilder.BuildDialogue(Context()).System[1].Text;
-        string later = PromptBuilder.BuildDialogue(Context(9, c =>
-        {
-            c.World.Day = 75;
-            c.World.Season = "fall";
-            c.World.DayOfMonth = 20;
-            c.World.Year = 2;
-            c.World.Weather = "windy";
-            c.World.FestivalTomorrow = "the Stardew Valley Fair";
-            c.State.Relationship = RelationshipStatus.Dating;
-            c.State.IsBirthdayToday = true;
-            c.SampleLines.Clear();
-            c.SampleLines.Add("I wonder what the wizard does all day.");
-            c.Memory.Summary = "Robin is somebody I trust.";
-        })).System[1].Text;
-
-        Assert.Equal(early, later);
-    }
-
-    [Fact]
-    public void Two_requests_for_one_villager_are_the_same_bytes_up_to_the_scene()
-    {
-        // The cache matches on the exact bytes that come before a mark. Everything ahead of the
-        // scene must therefore come out identical however the moment differs, or every request
-        // pays to write the cache and none reads it.
+        // The cache matches on the exact bytes that come before its mark. Everything up to the
+        // end of the brief must therefore come out identical whoever is speaking and whatever
+        // the moment, or requests pay to write the cache and never read it.
         using var client = new ClaudeClient(new ClaudeOptions { ApiKey = "k" });
         string first = client.BuildBody(PromptBuilder.BuildDialogue(Context()), "claude-opus-5-5");
-        string second = client.BuildBody(PromptBuilder.BuildDialogue(Context(6, c =>
+        string later = client.BuildBody(PromptBuilder.BuildDialogue(Context(6, c =>
         {
             c.World.TimeOfDay = 1910;
             c.World.Weather = "clear and sunny";
@@ -126,21 +102,23 @@ public class PromptBuilderTests
             c.Memory.Events.Add(new MemoryEvent { Day = 39, Text = "Robin Hale brought me a gift: Amethyst. I loved it.", Importance = 4 });
             c.RetryReason = "it ran too long";
         })), "claude-opus-5-5");
-
-        int sceneStarts = first.IndexOf("\"messages\"", StringComparison.Ordinal);
-        Assert.True(sceneStarts > 0);
-        Assert.NotEqual(first, second);
-        Assert.Equal(first[..sceneStarts], second[..sceneStarts]);
-
-        // and a different villager shares the brief, byte for byte, and nothing after it
         string other = client.BuildBody(PromptBuilder.BuildDialogue(Context(2, c =>
         {
             c.Card = Card("Sebastian");
             c.Facts = new VillagerFacts { DisplayName = "Sebastian" };
         })), "claude-opus-5-5");
+        string gift = client.BuildBody(PromptBuilder.BuildGiftReaction(Context(), new GiftInfo { ItemId = "(O)66", Name = "Amethyst", Taste = GiftTaste.Love }), "claude-opus-5-5");
+
         int briefEnds = first.IndexOf("CHARACTER SHEET", StringComparison.Ordinal);
         Assert.True(briefEnds > 0);
+        Assert.Contains("\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}", first[..briefEnds]);
+        Assert.NotEqual(first, later);
+        Assert.Equal(first[..briefEnds], later[..briefEnds]);
         Assert.Equal(first[..briefEnds], other[..briefEnds]);
+        Assert.Equal(first[..briefEnds], gift[..briefEnds]);
+
+        // and the mark on the brief is the only one in the request
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(first, "\"cache_control\"").Count);
     }
 
     [Fact]
@@ -180,16 +158,14 @@ public class PromptBuilderTests
     [Fact]
     public void The_character_sheet_does_not_change_with_the_moment()
     {
-        static string Sheet(LlmRequest request) => string.Join("\n", request.System.Skip(1).Select(block => block.Text));
-
-        string morning = Sheet(PromptBuilder.BuildDialogue(Context()));
-        string evening = Sheet(PromptBuilder.BuildDialogue(Context(2, c =>
+        string morning = PromptBuilder.BuildDialogue(Context()).System[1].Text;
+        string evening = PromptBuilder.BuildDialogue(Context(2, c =>
         {
             c.World.TimeOfDay = 2010;
             c.World.Weather = "clear and sunny";
             c.State.TalkedToday = true;
             c.Memory.Events.Add(new MemoryEvent { Day = 39, Text = "Robin Hale brought me a gift: Amethyst. I loved it.", Importance = 4 });
-        })));
+        })).System[1].Text;
 
         Assert.Equal(morning, evening);
         Assert.Contains("CHARACTER SHEET: Abigail", morning);

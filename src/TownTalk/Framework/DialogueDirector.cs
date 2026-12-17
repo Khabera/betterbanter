@@ -295,7 +295,7 @@ internal sealed partial class DialogueDirector
 
                 FilterResult result = this.filter.Check(response.Text, filterContext);
                 this.monitor.Log($"Reply from {response.Model}:\n{response.Text.Trim()}", LogLevel.Info);
-                this.monitor.Log($"Tokens: {response.Usage.Describe()} Run the test again within a few minutes and nearly all of the input should come from the cache.", LogLevel.Info);
+                this.monitor.Log($"Tokens: {response.Usage.Describe()} Run the test again and the brief, most of the input, should be read from the cache.", LogLevel.Info);
                 this.monitor.Log(result.Accepted && result.Line != null
                     ? $"The filter accepted it. In the game {name} would say: {DialogueFormatter.ToGameString(result.Line, this.reader.PortraitCount(npc))}"
                     : $"The filter set it aside: {result.Reason}", LogLevel.Info);

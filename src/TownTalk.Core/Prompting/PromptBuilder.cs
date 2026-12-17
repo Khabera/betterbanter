@@ -43,17 +43,15 @@ public sealed class DialogueContext
 /// <summary>
 /// Builds the prompts.
 ///
-/// A dialogue prompt is ordered from least to most changeable so the prompt cache can do its
-/// job, with a cache breakpoint wherever the text starts changing more often:
-///   1. the writer's brief, identical for every request, cached for an hour;
-///   2. the villager's card and the facts the game holds about them, which stay the same for
-///      the whole save, cached for an hour so the next visit to that villager reads it back;
-///   3. a handful of the villager's own lines, picked afresh each day, cached for the few
-///      minutes in which a second line or a retry for the same villager follows;
-///   4. the scene and the villager's memory, which change with every request and are never
-///      cached.
-/// A cache read costs a twentieth of the normal input price on the default model, and every
-/// read starts the block's time over.
+/// A dialogue prompt has three parts, ordered from least to most changeable:
+///   1. the writer's brief, identical for every villager and every request. It is the only
+///      part the API is asked to cache, and it is kept for an hour;
+///   2. the villager's character sheet, which changes only from day to day;
+///   3. the scene and the villager's memory, which change with every request.
+/// Only the brief is cached on purpose: every request reads the same entry, whoever is
+/// speaking, so the cache never pays to write something only one villager can read back. A
+/// cache read costs a twentieth of the normal input price on the default model, and every read
+/// starts the hour over.
 /// </summary>
 public static class PromptBuilder
 {
@@ -134,28 +132,22 @@ public static class PromptBuilder
     }
 
     /// <summary>
-    /// The system prompt for a line from a villager, an everyday one or a reaction to a gift.
-    /// Both kinds send exactly the same blocks, so whichever comes first writes the cache the
-    /// other reads when they share a model.
+    /// The system prompt for a line from a villager, an everyday one or a reaction to a gift:
+    /// the shared brief, cached, and then the villager's sheet, which is not.
     /// </summary>
     private static List<SystemBlock> SystemFor(DialogueContext context)
     {
-        var system = new List<SystemBlock>
+        return new List<SystemBlock>
         {
             new(Brief.Dialogue, CacheLife.OneHour),
-            new(RenderCard(context.Card, context.Facts), CacheLife.OneHour)
+            new(RenderCharacterSheet(context.Card, context.Facts, context.SampleLines))
         };
-
-        string samples = RenderSampleLines(context.Card, context.Facts, context.SampleLines);
-        if (samples.Length > 0)
-            system.Add(new SystemBlock(samples, CacheLife.FiveMinutes));
-
-        return system;
     }
 
     /// <summary>
-    /// Render the villager's whole character sheet: the card, then their lines from the game.
-    /// The request sends the two as separate blocks; this is the sheet as one text, for showing.
+    /// Render the villager's character sheet: the card, then a few of their lines from the
+    /// game. This must not depend on anything that changes within a day, so repeat requests for
+    /// the same villager send the same text.
     /// </summary>
     public static string RenderCharacterSheet(CharacterCard card, VillagerFacts facts, IReadOnlyList<string> sampleLines)
     {
@@ -165,9 +157,7 @@ public static class PromptBuilder
 
     /// <summary>
     /// Render the lasting part of a villager's sheet: their card and the facts the game holds
-    /// about them. Nothing here may depend on the day, the weather, the farmer's standing with
-    /// them or anything else that moves, because the API caches this text and a single changed
-    /// character means paying to write it again.
+    /// about them.
     /// </summary>
     public static string RenderCard(CharacterCard card, VillagerFacts facts)
     {
@@ -218,8 +208,7 @@ public static class PromptBuilder
 
     /// <summary>
     /// Render a handful of the villager's own lines from the game, which show the voice. The
-    /// pick changes from day to day and must not change within one, so a second request for the
-    /// same villager soon after the first sends the same text. Empty when there are no lines.
+    /// pick changes from day to day. Empty when there are no lines.
     /// </summary>
     public static string RenderSampleLines(CharacterCard card, VillagerFacts facts, IReadOnlyList<string> sampleLines)
     {
@@ -236,7 +225,7 @@ public static class PromptBuilder
         return sheet.ToString();
     }
 
-    /// <summary>The parts of a request's system prompt that are about one villager, as one text for showing.</summary>
+    /// <summary>The part of a request's system prompt that is about one villager, for showing.</summary>
     public static string DescribeVillagerBlocks(LlmRequest request)
     {
         return string.Join("\n", request.System.Skip(1).Select(block => block.Text.TrimEnd('\n')));
