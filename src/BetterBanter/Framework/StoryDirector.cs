@@ -10,9 +10,9 @@ using BetterBanter.Core.World;
 namespace BetterBanter.Framework;
 
 /// <summary>
-/// Gives a season a little shape. On the first morning of a season it asks for a plan: one to
-/// three low-key things going on in town, each involving a few villagers, and a few small
-/// moments tied to particular days. From then on it hands the dialogue director a short cue
+/// Gives a season a little shape. On the first morning of a season it asks for a plan: one or
+/// two things going on in town, each involving a few villagers, and one or two small moments
+/// tied to particular days. From then on it hands the dialogue director a short cue
 /// for the odd line a villager was going to say anyway, and on nights when something bears on
 /// the plan it asks whether the plan should change.
 ///
